@@ -82,7 +82,7 @@ func installWithValidation(options ImportOptions, validateTarget bool) Result {
 	if err := InspectStore(store); err != nil {
 		return failure("unsupported_target", err.Error(), "not_started")
 	}
-	if nativeWriterActive(options.AGYPath) {
+	if validateTarget && nativeWriterActive(options.AGYPath) {
 		return failure("target_busy", "an active native agy/antigravity process cannot be excluded from the destination store", "not_started")
 	}
 	if options.DryRun {
@@ -94,7 +94,7 @@ func installWithValidation(options ImportOptions, validateTarget bool) Result {
 		return failure("target_busy", err.Error(), "not_started")
 	}
 	defer unlock()
-	if nativeWriterActive(options.AGYPath) {
+	if validateTarget && nativeWriterActive(options.AGYPath) {
 		return failure("target_busy", "a native agy/antigravity process started before publication could be serialized", "not_started")
 	}
 	if err := os.MkdirAll(filepath.Join(store, "conversations"), 0o755); err != nil {
@@ -125,6 +125,9 @@ func installWithValidation(options ImportOptions, validateTarget bool) Result {
 		return failure("operation_conflict", "the operation ID was already used for a different semantic import request", "not_started")
 	}
 	if existing.State == "completed" {
+		if err := ensureTranscripts(store, existing.ConversationID, options); err != nil {
+			return failure("write_failed", err.Error(), "uncertain")
+		}
 		result := verifyImported(store, existing, options)
 		if result.Status == "created" {
 			result.Status = "already_exists"
@@ -323,22 +326,29 @@ type transcriptRecord struct {
 
 func verifyTranscript(store, conversationID string, messages []ImportMessage) error {
 	for _, path := range []string{transcriptPath(store, conversationID), shallowTranscriptPath(store, conversationID)} {
-		records, err := readTranscriptRecords(path)
-		if err != nil {
+		if err := verifyTranscriptFile(path, messages); err != nil {
 			return err
 		}
-		if len(records) < len(messages) {
-			return fmt.Errorf("transcript has %d records, fewer than the %d imported messages", len(records), len(messages))
+	}
+	return nil
+}
+
+func verifyTranscriptFile(path string, messages []ImportMessage) error {
+	records, err := readTranscriptRecords(path)
+	if err != nil {
+		return err
+	}
+	if len(records) < len(messages) {
+		return fmt.Errorf("transcript has %d records, fewer than the %d imported messages", len(records), len(messages))
+	}
+	for index, message := range messages {
+		wantType := "USER_INPUT"
+		if message.Role == "assistant" {
+			wantType = "PLANNER_RESPONSE"
 		}
-		for index, message := range messages {
-			wantType := "USER_INPUT"
-			if message.Role == "assistant" {
-				wantType = "PLANNER_RESPONSE"
-			}
-			record := records[index]
-			if record.Type != wantType || record.Status != "DONE" || record.Content != message.Text {
-				return fmt.Errorf("transcript record %d does not round-trip the imported role/text exactly", index)
-			}
+		record := records[index]
+		if record.Type != wantType || record.Status != "DONE" || record.Content != message.Text {
+			return fmt.Errorf("transcript record %d does not round-trip the imported role/text exactly", index)
 		}
 	}
 	return nil
@@ -499,24 +509,72 @@ func InspectStore(store string) error {
 }
 
 func inspectSummaryDatabase(path string) error {
-	db, err := sql.Open("sqlite", sqliteReadOnlyURI(path))
+	db, cleanup, err := openSQLiteSnapshot(path)
 	if err != nil {
 		return err
 	}
+	defer cleanup()
 	defer db.Close()
-	current := []string{"conversation_id", "project_id", "title", "preview", "step_count", "last_modified_time", "workspace_uris", "status", "source", "app_data_dir", "raw_summary", "group_id"}
-	legacy := []string{"conversation_id", "project_id", "title", "preview", "step_count", "created_at", "last_modified_at", "workspace_uris", "app_data_dir", "raw_summary", "group_id"}
-	if err := requireTableColumns(db, "conversation_summaries", current); err == nil {
-		return nil
+	var userVersion int
+	if err := db.QueryRow("pragma user_version").Scan(&userVersion); err != nil {
+		return err
 	}
-	return requireTableColumns(db, "conversation_summaries", legacy)
+	if userVersion != 3 {
+		return fmt.Errorf("unsupported summary SQLite user_version %d", userVersion)
+	}
+	var triggerCount int
+	if err := db.QueryRow("select count(*) from sqlite_master where type='trigger'").Scan(&triggerCount); err != nil {
+		return err
+	}
+	if triggerCount != 0 {
+		return fmt.Errorf("unsupported summary store has %d triggers", triggerCount)
+	}
+	var tableSQL string
+	if err := db.QueryRow("select sql from sqlite_master where type='table' and name='conversation_summaries'").Scan(&tableSQL); err != nil {
+		return fmt.Errorf("required table conversation_summaries is missing: %w", err)
+	}
+	upperSQL := strings.ToUpper(tableSQL)
+	for _, forbidden := range []string{"CHECK", "FOREIGN KEY", "UNIQUE", "GENERATED"} {
+		if strings.Contains(upperSQL, forbidden) {
+			return fmt.Errorf("unsupported summary table constraint %s", forbidden)
+		}
+	}
+	expected := []struct{ name, typ string }{
+		{"conversation_id", "text"}, {"title", "text"}, {"preview", "text"}, {"step_count", "integer"}, {"last_modified_time", "datetime"}, {"workspace_uris", "text"}, {"status", "text"}, {"source", "text"}, {"project_id", "text"}, {"agent_name", "text"}, {"parent_conversation_id", "text"}, {"nesting_depth", "integer"}, {"battle_id", "text"}, {"winning_conversation_id", "text"}, {"not_fully_idle", "numeric"}, {"killed", "numeric"}, {"last_user_input_time", "datetime"}, {"last_user_input_step_index", "integer"}, {"app_data_dir", "text"}, {"raw_summary", "blob"}, {"group_id", "text"},
+	}
+	rows, err := db.Query("select name,type from pragma_table_info('conversation_summaries') order by cid")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	actual := []struct{ name, typ string }{}
+	for rows.Next() {
+		var column struct{ name, typ string }
+		if err := rows.Scan(&column.name, &column.typ); err != nil {
+			return err
+		}
+		actual = append(actual, column)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(actual) != len(expected) {
+		return fmt.Errorf("unsupported summary column profile: got %d columns, expected %d", len(actual), len(expected))
+	}
+	for index := range expected {
+		if actual[index].name != expected[index].name || !strings.EqualFold(actual[index].typ, expected[index].typ) {
+			return fmt.Errorf("unsupported summary column %d: got %s %s, expected %s %s", index, actual[index].name, actual[index].typ, expected[index].name, expected[index].typ)
+		}
+	}
+	return nil
 }
 
 func inspectConversationDatabase(path string) error {
-	db, err := sql.Open("sqlite", sqliteReadOnlyURI(path))
+	db, cleanup, err := openSQLiteSnapshot(path)
 	if err != nil {
 		return err
 	}
+	defer cleanup()
 	defer db.Close()
 	var userVersion int
 	if err := db.QueryRow("pragma user_version").Scan(&userVersion); err != nil {
@@ -565,6 +623,59 @@ func requireTableColumns(db *sql.DB, table string, required []string) error {
 		}
 	}
 	return nil
+}
+
+func copyFileContents(source, destination string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func openSQLiteSnapshot(path string) (*sql.DB, func(), error) {
+	tmp, err := os.MkdirTemp("", "agy-import-sqlite-inspect-")
+	if err != nil {
+		return nil, func() {}, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmp) }
+	base := filepath.Base(path)
+	snapshot := filepath.Join(tmp, base)
+	if err := copyFileContents(path, snapshot); err != nil {
+		cleanup()
+		return nil, func() {}, err
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		source := path + suffix
+		if _, err := os.Stat(source); err == nil {
+			if err := copyFileContents(source, snapshot+suffix); err != nil {
+				cleanup()
+				return nil, func() {}, err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			cleanup()
+			return nil, func() {}, err
+		}
+	}
+	// Inspect the disposable byte-for-byte copy as a normal SQLite database so WAL
+	// recovery sees copied sidecars. Any recovery writes affect only this temporary
+	// snapshot; immutable=1 is never applied to the live store.
+	db, err := sql.Open("sqlite", snapshot)
+	if err != nil {
+		cleanup()
+		return nil, func() {}, err
+	}
+	return db, cleanup, nil
 }
 
 func sqliteReadOnlyURI(path string) string {

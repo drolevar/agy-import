@@ -60,10 +60,13 @@ jobs:
           test -z "$(gofmt -l cmd internal)"
           go vet ./cmd/... ./internal/...
           go test -race -shuffle=on -timeout=5m ./cmd/... ./internal/...
-          go build -o "$RUNNER_TEMP/agy-import" ./cmd/agy-import
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/agy-import" ./cmd/agy-import
           git clone --filter=blob:none https://github.com/drolevar/showagent.git "$RUNNER_TEMP/showagent-src"
           (cd "$RUNNER_TEMP/showagent-src" && git checkout 6a2756ac1556fdbb8ca8932c249bc57558287e7b && go build -o "$RUNNER_TEMP/showagent" ./cmd/showagent)
+          mkdir -p "$RUNNER_TEMP/certification-evidence"
+          count=0
           while IFS= read -r candidate; do
+            count=$((count+1))
             version="$(jq -r .version <<<"$candidate")"
             dir="$RUNNER_TEMP/agy-$version"; mkdir -p "$dir"
             url="https://github.com/google-antigravity/antigravity-cli/releases/download/$(jq -r .release_tag <<<"$candidate")/$(jq -r .archive_name <<<"$candidate")"
@@ -72,8 +75,10 @@ jobs:
             tar -xzf "$dir/archive.tgz" -C "$dir"
             binary="$dir/$(jq -r .effective_binary_name <<<"$candidate")"
             echo "$(jq -r .effective_binary_sha256 <<<"$candidate")  $binary" | sha256sum -c -
-            python3 scripts/native_certification.py "$RUNNER_TEMP/agy-import" "$binary" "$RUNNER_TEMP/native-certification-$version" "$RUNNER_TEMP/showagent" > "$RUNNER_TEMP/native-certification-$version.json"
+            python3 scripts/native_certification.py "$RUNNER_TEMP/agy-import" "$binary" "$RUNNER_TEMP/native-certification-$version" "$RUNNER_TEMP/showagent" > "$RUNNER_TEMP/certification-evidence/agy-$version.json"
           done < <(jq -c '.candidates[]' compatibility/candidates.json)
+          test "$count" -gt 0
+          python3 scripts/validate_compatibility_evidence.py --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import"
 
   publish:
     needs: [intent, certify]

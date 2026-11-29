@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -18,6 +19,18 @@ PRAGMA user_version=3;`
 
 func ensureSummary(store, conversationID string, options ImportOptions, meta BuildMetadata, workspaceURI string) error {
 	path := filepath.Join(store, "conversation_summaries.db")
+	info, statErr := os.Stat(path)
+	existingInitialized := statErr == nil && info.Mode().IsRegular() && info.Size() > 0
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	if existingInitialized {
+		// Existing stores must already match the verified generation/profile. Never use
+		// initialization SQL (especially PRAGMA user_version) to rewrite an unknown store.
+		if err := inspectSummaryDatabase(path); err != nil {
+			return err
+		}
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return err
@@ -26,8 +39,10 @@ func ensureSummary(store, conversationID string, options ImportOptions, meta Bui
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		return err
 	}
-	if _, err := db.Exec(summarySchema); err != nil {
-		return err
+	if !existingInitialized {
+		if _, err := db.Exec(summarySchema); err != nil {
+			return err
+		}
 	}
 	var count int
 	if err := db.QueryRow("select count(*) from conversation_summaries where conversation_id=?", conversationID).Scan(&count); err != nil {

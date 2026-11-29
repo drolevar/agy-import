@@ -23,9 +23,12 @@ on:
       repair_reason:
         required: false
         type: string
+      repair_head:
+        required: false
+        type: string
+if: vars.MAINTENANCE_ENABLED == 'true'
 concurrency:
-  group: agy-maintenance-${{ inputs.release_tag }}
-  job-discriminator: ${{ github.run_id }}
+  group: agy-maintenance-${{ inputs.fingerprint }}
   cancel-in-progress: false
 permissions:
   contents: read
@@ -95,4 +98,6 @@ Required behavior:
 5. Obey the create-pull-request allowed-files list exactly. If you cannot produce evidence or need a forbidden path, do not force output; use the configured issue output once with the precise blocker and evidence.
 6. Do not merge, publish releases, alter tags, alter workflows, or use credentials directly. Pull-request mutation is only through the configured safe output.
 
-Before creating the PR, include in its body the exact marker line `agy-maintenance-fingerprint:${{ inputs.fingerprint }}`, exact release identity, archive/effective binary digests, commands run, native evidence, what was not run, and why attempt count/retry behavior remains bounded. If `repair_pr` is nonempty, fetch and check out that exact PR head branch, commit repairs there, and use `push_to_pull_request_branch` for that PR rather than creating a duplicate; preserve that marker line. Read its current Copilot review findings, failing checks, and trusted logs before editing. Address only current-head actionable findings and preserve prior valid evidence. The total implementation plus repair attempts is bounded by the durable counter.
+Before creating the PR, include in its body the exact marker line `agy-maintenance-fingerprint:${{ inputs.fingerprint }}`, exact release identity, archive/effective binary digests, commands run, native evidence, what was not run, and why attempt count/retry behavior remains bounded.
+
+Repair target for this run: PR `${{ inputs.repair_pr }}`, reason `${{ inputs.repair_reason }}`, expected current head `${{ inputs.repair_head }}`. If `repair_pr` is nonempty, verify that the PR still has exactly that head before editing; fetch and check out that exact PR head branch, commit repairs there, and use `push_to_pull_request_branch` only for PR `${{ inputs.repair_pr }}` rather than creating a duplicate. Preserve the fingerprint marker line. Read its current Copilot review findings, failing checks, and trusted logs before editing. Address only current-head actionable findings and preserve prior valid evidence. If the PR head differs from `${{ inputs.repair_head }}` or the repair inputs are empty during initial implementation, do not push a repair. The total implementation plus repair attempts is bounded by the durable counter.

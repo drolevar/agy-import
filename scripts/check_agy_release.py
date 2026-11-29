@@ -27,7 +27,11 @@ def validate_state(value):
 
 def remote_state(repo):
     cp=gh(['api',f'repos/{repo}/contents/{STATE_PATH}?ref=maintenance-state'],check=False)
-    if cp.returncode: return dict(EMPTY),None
+    if cp.returncode:
+        detail=(cp.stderr or '')+(cp.stdout or '')
+        if 'Not Found' in detail or '404' in detail:
+            return dict(EMPTY),None
+        raise RuntimeError('maintenance state API unavailable: '+detail.strip())
     payload=json.loads(cp.stdout)
     raw=base64.b64decode(payload['content']).decode()
     value=json.loads(raw); validate_state(value)
@@ -124,6 +128,9 @@ def main():
         issue=upsert_blocked_issue(args.repository,fingerprint,identity,attempts,args.dry_run) if use_remote else 'no-token'
         if use_remote and not args.dry_run: save_remote(args.repository,state,blob_sha,'Block exhausted AGY maintenance')
         print(json.dumps({'action':'blocked','reason':'retry budget exhausted','attempts':attempts,'issue':issue,'release':identity})); return 2
+
+    if task.get('status') in {'reserved','repair_reserved','dispatched','running'}:
+        print(json.dumps({'action':'none','reason':'active maintenance reservation exists','fingerprint':fingerprint,'status':task.get('status')})); return 0
 
     result={'action':'dispatch','release':identity,'fingerprint':fingerprint,'attempt':attempts+1,'dry_run':args.dry_run}
     print(json.dumps(result,indent=2))

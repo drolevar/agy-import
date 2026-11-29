@@ -262,3 +262,185 @@ func TestConcurrentOperationsDoNotAllocateDuplicateIdentities(t *testing.T) {
 		t.Fatalf("concurrent operations allocated %d conversations", databases)
 	}
 }
+
+func TestExistingSummaryGenerationAndTriggersRefuseWithoutMutation(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "store")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(summarySchema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA user_version=99"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TRIGGER unexpected_trigger AFTER INSERT ON conversation_summaries BEGIN SELECT 1; END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := installForTest(t, testImportOptions(store, "unknown-summary-generation"))
+	if result.Status != "error" || result.ErrorCode != "unsupported_target" {
+		t.Fatalf("expected unsupported_target for unknown generation, got %+v", result)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("unsupported summary database was mutated")
+	}
+	var version int
+	db, err = sql.Open("sqlite", sqliteReadOnlyURI(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("pragma user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if version != 99 {
+		t.Fatalf("unverified generation was rewritten: user_version=%d", version)
+	}
+}
+
+func TestExistingSummaryUnexpectedTriggerRefusesWithoutMutation(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "store")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(summarySchema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TRIGGER unexpected_trigger AFTER INSERT ON conversation_summaries BEGIN SELECT 1; END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	result := installForTest(t, testImportOptions(store, "summary-trigger"))
+	if result.Status != "error" || result.ErrorCode != "unsupported_target" {
+		t.Fatalf("expected unsupported_target for unknown trigger, got %+v", result)
+	}
+	if entries, statErr := os.ReadDir(filepath.Join(store, "conversations")); statErr == nil && len(entries) != 0 {
+		t.Fatalf("store was mutated before refusal: %d entries", len(entries))
+	}
+}
+
+func TestWALProfileDryRunDoesNotCreateSidecars(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "store")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(summarySchema); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+			t.Fatalf("fixture has preexisting sidecar %s", suffix)
+		}
+	}
+	options := testImportOptions(store, "wal-dry-run")
+	options.DryRun = true
+	result := installForTest(t, options)
+	if result.Status != "planned" {
+		t.Fatalf("status=%s error=%s: %s", result.Status, result.ErrorCode, result.ErrorMessage)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+			t.Fatalf("read-only inspection created sidecar %s", suffix)
+		}
+	}
+}
+
+func TestInterruptedTranscriptRecoveryPreservesNativeContinuation(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "store")
+	options := testImportOptions(store, "transcript-recovery")
+	first := installForTest(t, options)
+	if first.Status != "created" {
+		t.Fatalf("first import: %+v", first)
+	}
+	nativeLine, _ := json.Marshal(map[string]any{"step_index": len(options.Messages), "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": time.Now().UTC().Format(time.RFC3339), "content": "native follow-up"})
+	file, err := os.OpenFile(first.TranscriptPath, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write(append(nativeLine, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shallow := shallowTranscriptPath(store, first.ConversationID)
+	if err := os.Remove(shallow); err != nil {
+		t.Fatal(err)
+	}
+	retry := installForTest(t, options)
+	if retry.Status != "already_exists" {
+		t.Fatalf("retry: %+v", retry)
+	}
+	records, err := readTranscriptRecords(first.TranscriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != len(options.Messages)+1 || records[len(records)-1].Content != "native follow-up" {
+		t.Fatalf("valid sibling native continuation was not preserved: %+v", records)
+	}
+	reconstructed, err := readTranscriptRecords(shallow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reconstructed) != len(records) || reconstructed[len(reconstructed)-1].Content != "native follow-up" {
+		t.Fatalf("missing sibling was not reconstructed from the valid owned transcript: %+v", reconstructed)
+	}
+}
+
+func TestMalformedTranscriptSiblingIsPreservedAsConflict(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "store")
+	options := testImportOptions(store, "transcript-conflict")
+	first := installForTest(t, options)
+	if first.Status != "created" {
+		t.Fatalf("first import: %+v", first)
+	}
+	shallow := shallowTranscriptPath(store, first.ConversationID)
+	if err := os.WriteFile(shallow, []byte("foreign malformed data\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	retry := installForTest(t, options)
+	if retry.Status != "error" || retry.Outcome != "uncertain" {
+		t.Fatalf("expected uncertain conflict for malformed sibling, got %+v", retry)
+	}
+	data, err := os.ReadFile(shallow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "foreign malformed data\n" {
+		t.Fatal("malformed sibling artifact was overwritten")
+	}
+}

@@ -27,7 +27,7 @@ jobs:
           test -z "$(gofmt -l cmd internal)"
           go vet ./cmd/... ./internal/...
           go test -race -shuffle=on -timeout=5m ./cmd/... ./internal/...
-          go build -o "$RUNNER_TEMP/agy-import" ./cmd/agy-import
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/agy-import" ./cmd/agy-import
       - name: Build pinned showagent discovery consumer
         run: |
           git clone --filter=blob:none https://github.com/drolevar/showagent.git "$RUNNER_TEMP/showagent-src"
@@ -37,6 +37,7 @@ jobs:
       - name: Certify every candidate AGY build
         env:
           CERT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/certification-evidence"
@@ -71,6 +72,12 @@ jobs:
             if [ "$status" -ne 0 ]; then exit "$status"; fi
           done < <(jq -c '.candidates[]' compatibility/candidates.json)
           test "$count" -gt 0
+          fingerprint="$(printf '%s' "$PR_BODY" | sed -n 's/.*agy-maintenance-fingerprint:\([^[:space:]]*\).*/\1/p' | head -1)"
+          if [ -n "$fingerprint" ]; then
+            python3 "$validator" --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import" --fingerprint "$fingerprint"
+          else
+            python3 "$validator" --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

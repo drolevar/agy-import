@@ -11,21 +11,30 @@ FP='1.5.20:abc'; HEAD='h'*40
 def cp(stdout='',code=0): return type('CP',(),{'stdout':stdout,'stderr':'','returncode':code})()
 
 class RepairRehearsal(unittest.TestCase):
-    def run_repair(self,attempts):
-        pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':HEAD,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
+    def fixture(self,attempts=1,head=HEAD,active=None):
+        pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':head,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
         release={'tag':'1.5.20','asset_digest':'abc'}
         state=copy.deepcopy(statestore.EMPTY); state['attempted'][FP]={'count':attempts}; state['tasks'][FP]={'status':'in_progress','release':release}
+        if active: state['tasks'][FP]['active_repair']=active
+        return pr,state
+
+    def run_repair(self,attempts=1,head=HEAD,trigger_head=None,active=None,reason='copilot-review:changes_requested',state=None):
+        pr,default_state=self.fixture(attempts,head,active)
+        state=state or default_state
         def fake_gh(args,check=True):
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
             if args[:2]==['workflow','run']: return cp('')
             raise AssertionError(args)
-        env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':'copilot-review:changes_requested'}
+        env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':reason,'TRIGGER_HEAD_SHA':trigger_head or head,'TRIGGER_ID':'event-1'}
         with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh) as gh,mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',return_value=(state,'blob')),mock.patch.object(statestore,'save_remote') as save,mock.patch.object(statestore,'upsert_blocked_issue',return_value='created'):
             code=maintenance_repair.main()
-        return code,save,gh
+        return code,save,gh,state
+
+    def dispatch_count(self,gh):
+        return sum(1 for c in gh.call_args_list if c.args[0][:2]==['workflow','run'])
 
     def test_review_feedback_reserves_same_pr_repair(self):
-        code,save,gh=self.run_repair(1)
+        code,save,gh,state=self.run_repair(1)
         self.assertEqual(code,0)
         state=save.call_args.args[1]
         self.assertEqual(state['attempted'][FP]['count'],2)
@@ -33,10 +42,53 @@ class RepairRehearsal(unittest.TestCase):
         workflow=[c for c in gh.call_args_list if c.args[0][:2]==['workflow','run']]
         self.assertTrue(workflow)
         self.assertIn('repair_pr=7',workflow[0].args[0])
+        self.assertIn('repair_head='+HEAD,workflow[0].args[0])
 
     def test_retry_exhaustion_blocks_without_paid_dispatch(self):
-        code,save,gh=self.run_repair(3)
+        code,save,gh,state=self.run_repair(3)
         self.assertEqual(code,2)
         self.assertFalse(any(c.args[0][:2]==['workflow','run'] for c in gh.call_args_list))
 
+    def test_duplicate_events_for_same_head_allocate_one_repair(self):
+        code1,save1,gh1,state=self.run_repair(1)
+        self.assertEqual(self.dispatch_count(gh1),1)
+        active=state['tasks'][FP]['active_repair']
+        code2,save2,gh2,state2=self.run_repair(2,active=active,state=state)
+        self.assertEqual(code2,0)
+        self.assertEqual(self.dispatch_count(gh2),0)
+        self.assertEqual(state2['attempted'][FP]['count'],2)
+
+    def test_superseded_cancelled_run_is_ignored(self):
+        old='o'*40; new='n'*40
+        code,save,gh,state=self.run_repair(1,head=new,trigger_head=old,reason='check-cancelled')
+        self.assertEqual(code,0)
+        self.assertEqual(self.dispatch_count(gh),0)
+        self.assertFalse(save.called)
+
+    def test_review_while_repair_reserved_is_coalesced_without_dispatch(self):
+        active={'head_sha':HEAD,'attempt':2,'triggers':['check-failure:run-1'],'status':'reserved'}
+        code,save,gh,state=self.run_repair(2,active=active,reason='copilot-review:changes_requested')
+        self.assertEqual(self.dispatch_count(gh),0)
+        self.assertIn('review',str(save.call_args.args[1]['tasks'][FP]['active_repair']['triggers']))
+        self.assertEqual(state['attempted'][FP]['count'],2)
+
+    def test_new_repaired_head_failure_allocates_next_attempt(self):
+        active={'head_sha':'o'*40,'attempt':2,'triggers':['event-old'],'status':'reserved'}
+        code,save,gh,state=self.run_repair(2,active=active)
+        self.assertEqual(self.dispatch_count(gh),1)
+        self.assertEqual(state['attempted'][FP]['count'],3)
+        self.assertEqual(state['tasks'][FP]['active_repair']['head_sha'],HEAD)
+
 if __name__=='__main__': unittest.main()
+
+class TrustedControllerConfigurationTest(unittest.TestCase):
+    def test_repair_controller_uses_trusted_main_and_agent_has_activation_guard(self):
+        root=Path(__file__).parents[1]
+        workflow=(root/'.github/workflows/maintenance-repair.yml').read_text()
+        self.assertIn('ref: main',workflow)
+        self.assertNotIn('git checkout ${{ github.event.pull_request.head.sha }}',workflow)
+        lock=(root/'.github/workflows/agy-maintenance.lock.yml').read_text()
+        self.assertIn("if: vars.MAINTENANCE_ENABLED == 'true'",lock)
+        source=(root/'.github/workflows/agy-maintenance.md').read_text()
+        for token in ('${{ inputs.repair_pr }}','${{ inputs.repair_reason }}','${{ inputs.repair_head }}'):
+            self.assertIn(token,source)

@@ -28,6 +28,24 @@ def main():
     state,blob=statestore.remote_state(repo)
     task=state['tasks'].get(fingerprint)
     if not task or 'release' not in task: return failclosed('fingerprint is not reserved in durable state')
+    head=pr.get('headRefOid')
+    trigger_head=os.environ.get('TRIGGER_HEAD_SHA') or head
+    trigger_id=os.environ.get('TRIGGER_ID') or reason
+    if trigger_head and head and trigger_head != head:
+        print(json.dumps({'dispatch':False,'reason':'superseded event for old PR head','trigger_head':trigger_head,'current_head':head}))
+        return 0
+    active=task.get('active_repair')
+    if active and active.get('status') in {'reserved','dispatched','running'}:
+        if active.get('head_sha')==head:
+            triggers=active.setdefault('triggers',[])
+            marker=reason+':'+trigger_id
+            if marker not in triggers: triggers.append(marker)
+            state['tasks'][fingerprint]=task
+            statestore.save_remote(repo,state,blob,'Coalesce maintenance repair trigger')
+            print(json.dumps({'dispatch':False,'reason':'repair already reserved for current head','head':head,'attempt':active.get('attempt')}))
+            return 0
+        task['superseded_repairs']=task.get('superseded_repairs',[])+[active]
+        task.pop('active_repair',None)
     attempts=state['attempted'].get(fingerprint,{}).get('count',0)
     if attempts>=MAX_ATTEMPTS:
         identity=task['release']
@@ -38,10 +56,10 @@ def main():
         return 2
     release=task['release']; attempt=attempts+1
     state['attempted'][fingerprint]={'count':attempt,'last_release':release,'last_attempt':attempt}
-    task.update({'status':'repair_reserved','attempt':attempt,'pr_number':int(number),'last_reason':reason})
+    task.update({'status':'repair_reserved','attempt':attempt,'pr_number':int(number),'last_reason':reason,'active_repair':{'head_sha':head,'attempt':attempt,'status':'reserved','triggers':[reason+':'+trigger_id]}})
     state['tasks'][fingerprint]=task
     statestore.save_remote(repo,state,blob,f'Reserve maintenance repair attempt {attempt}')
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest={release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}'],check=False)
+    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest={release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}','-f',f'repair_head={head}'],check=False)
     print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
     return cp.returncode
 if __name__=='__main__': sys.exit(main())

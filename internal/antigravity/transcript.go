@@ -2,17 +2,44 @@ package antigravity
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
 func ensureTranscripts(store, conversationID string, options ImportOptions) error {
-	if err := verifyTranscript(store, conversationID, options.Messages); err == nil {
+	fullPath := transcriptPath(store, conversationID)
+	shallowPath := shallowTranscriptPath(store, conversationID)
+	fullErr := verifyTranscriptFile(fullPath, options.Messages)
+	shallowErr := verifyTranscriptFile(shallowPath, options.Messages)
+	if fullErr == nil && shallowErr == nil {
 		return nil
 	}
-	return writeTranscripts(store, conversationID, options)
+	if fullErr == nil || shallowErr == nil {
+		validPath, targetPath, targetErr := fullPath, shallowPath, shallowErr
+		if shallowErr == nil {
+			validPath, targetPath, targetErr = shallowPath, fullPath, fullErr
+		}
+		if errors.Is(targetErr, os.ErrNotExist) {
+			content, err := os.ReadFile(validPath)
+			if err != nil {
+				return err
+			}
+			// Copy the complete valid sibling, including later native turns. Never regenerate
+			// from only the imported prefix when reconstructing an interrupted mirror.
+			return writeFileAtomic(targetPath, content, 0o644)
+		}
+		return fmt.Errorf("transcript sibling %s is malformed or conflicts with verified history; preserving it for manual recovery: %w", targetPath, targetErr)
+	}
+	fullMissing := errors.Is(fullErr, os.ErrNotExist)
+	shallowMissing := errors.Is(shallowErr, os.ErrNotExist)
+	if fullMissing && shallowMissing {
+		return writeTranscripts(store, conversationID, options)
+	}
+	return fmt.Errorf("transcript artifacts cannot be safely reconstructed without risking unrelated data (full: %v; shallow: %v)", fullErr, shallowErr)
 }
 
 func writeTranscripts(store, conversationID string, options ImportOptions) error {

@@ -37,17 +37,36 @@ def is_ancestor(ancestor, descendant):
     cp=subprocess.run(['git','merge-base','--is-ancestor',ancestor,descendant],capture_output=True)
     return cp.returncode==0
 
-def expected_assets(asset_dir):
+def expected_assets(asset_dir, commit, tag):
     root=Path(asset_dir)
     assets=[]
+    archives=[]
     for path in sorted(root.iterdir()):
         if path.is_file() and (path.name.endswith('.tar.gz') or path.name in {'SHA256SUMS','compatibility-manifest.json'}):
             assets.append(path)
-    if not assets: raise RuntimeError('no release assets were built')
+        if path.is_file() and path.name.endswith('.tar.gz'):
+            archives.append(path)
+    if not assets or not archives: raise RuntimeError('no release assets were built')
+    sums_path=root/'SHA256SUMS'
+    if not sums_path.exists(): raise RuntimeError('SHA256SUMS is missing')
+    sums={}
+    for line in sums_path.read_text().splitlines():
+        parts=line.split()
+        if len(parts)>=2: sums[parts[-1]]=parts[0]
+    for archive in archives:
+        if sums.get(archive.name)!=sha256(archive):
+            raise RuntimeError(f'archive {archive.name} does not match SHA256SUMS')
+    manifest_path=root/'compatibility-manifest.json'
+    if not manifest_path.exists(): raise RuntimeError('compatibility manifest is missing')
+    manifest=json.loads(manifest_path.read_text())
+    if manifest.get('commit_sha')!=commit:
+        raise RuntimeError(f'compatibility manifest commit {manifest.get("commit_sha")} does not match artifact commit {commit}')
+    if tag.startswith('helper/v') and manifest.get('helper_version') and manifest.get('helper_version')!=tag.removeprefix('helper/v'):
+        raise RuntimeError('compatibility manifest helper version does not match release tag')
     return assets
 
 
-def record_publication_state(args):
+def record_publication_state(args, publication_commit=None):
     if args.dry_run or os.environ.get('RECORD_MAINTENANCE_STATE')!='true':
         return
     import check_agy_release as statestore
@@ -60,7 +79,7 @@ def record_publication_state(args):
         digest=build.get('archive_sha256')
         if not version or not digest: continue
         fingerprint=f'{version}:{digest}'
-        state['published'][fingerprint]={'helper_version':manifest.get('helper_version'),'helper_tag':args.tag,'commit_sha':args.commit,'agy_build':build}
+        state['published'][fingerprint]={'helper_version':manifest.get('helper_version'),'helper_tag':args.tag,'commit_sha':publication_commit or args.commit,'agy_build':build}
     statestore.save_remote(args.repo,state,blob,f'Record publication {args.tag}')
 
 def publish(args):
@@ -68,14 +87,19 @@ def publish(args):
     tagsha=peeled_tag(args.repo,args.tag)
     if tagsha and tagsha != commit and not is_ancestor(tagsha,commit):
         raise RuntimeError(f'tag {args.tag} points at conflicting commit {tagsha}, expected {commit}')
+    assets=expected_assets(args.assets_dir,commit,args.tag)
     release=gh_json(['release','view',args.tag,'--repo',args.repo,'--json','tagName,isDraft,targetCommitish,assets'],missing_ok=True)
     if release and not release.get('isDraft'):
         if tagsha==commit or (tagsha and is_ancestor(tagsha,commit)):
-            record_publication_state(args)
+            record_publication_state(args,tagsha)
             print(json.dumps({'status':'already_published','tag':args.tag,'target':tagsha}))
             return 0
         raise RuntimeError(f'published release {args.tag} has conflicting target {tagsha}')
-    assets=expected_assets(args.assets_dir)
+    if release and release.get('isDraft'):
+        if tagsha and tagsha != commit:
+            raise RuntimeError(f'unfinished draft tag {args.tag} points at {tagsha}, not artifact commit {commit}; recover using the original commit')
+        if not tagsha and release.get('targetCommitish') != commit:
+            raise RuntimeError(f'unfinished draft target {release.get("targetCommitish")} does not match artifact commit {commit}; recover using the original commit')
     if not release:
         if tagsha and tagsha != commit:
             raise RuntimeError(f'preexisting tag {args.tag} points at {tagsha}, not requested target {commit}')
@@ -102,7 +126,7 @@ def publish(args):
         if missing: raise RuntimeError('draft release is incomplete after upload; missing '+','.join(missing))
     cp=run(['gh','release','edit',args.tag,'--repo',args.repo,'--draft=false'],check=True,mutation=True,dry_run=args.dry_run)
     print(cp.stdout,end='')
-    record_publication_state(args)
+    record_publication_state(args,commit)
     print(json.dumps({'status':'published' if not args.dry_run else 'dry_run_complete','tag':args.tag,'target':commit,'assets':[a.name for a in assets]}))
     return 0
 

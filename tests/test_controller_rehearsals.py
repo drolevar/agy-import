@@ -67,4 +67,13 @@ class DetectorRehearsal(unittest.TestCase):
         self.assertEqual(code,2); self.assertIn('retry budget exhausted',out)
         self.assertFalse(any('workflow' in str(call.args[0]) for call in gh.call_args_list))
 
+    def test_reserved_task_without_pr_suppresses_duplicate_dispatch(self):
+        fp=TAG+':'+DIGEST
+        identity={'tag':TAG,'version':TAG,'asset_digest':DIGEST}
+        state={**copy.deepcopy(detector.EMPTY),'attempted':{fp:{'count':1}},'tasks':{fp:{'status':'reserved','release':identity}}}
+        code,out,save,gh=self.run_detector(state)
+        self.assertEqual(code,0)
+        self.assertIn('active maintenance reservation exists',out)
+        self.assertFalse(any('workflow' in str(call.args[0]) for call in gh.call_args_list))
+
 if __name__=='__main__': unittest.main()
