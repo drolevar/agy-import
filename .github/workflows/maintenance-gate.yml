@@ -1,0 +1,41 @@
+name: maintenance-gate
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: maintenance-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  maintenance-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: '1.27.4', cache: false}
+      - name: Enforce deterministic maintenance path policy
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/validate_pr_policy.py "$PR_BASE" "$PR_HEAD"
+      - name: Verify helper unit and compile gates
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./cmd/... ./internal/...
+          go test -race -shuffle=on -timeout=5m ./cmd/... ./internal/...
+      - name: Verify independent client remains intact
+        run: |
+          cd client
+          test -z "$(gofmt -l .)"
+          go test -race -shuffle=on -timeout=3m ./...

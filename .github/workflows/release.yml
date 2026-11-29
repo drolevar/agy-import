@@ -1,0 +1,58 @@
+name: Publish helper maintenance release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: agy-import-release-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: '1.27.4', cache: false}
+      - name: Gate publication
+        run: |
+          if [ "${AUTO_RELEASE_ENABLED}" != "true" ]; then echo 'AUTO_RELEASE_ENABLED is not true; publication skipped'; exit 0; fi
+          test "$(jq -r .publish release/intent.json)" = true
+        env:
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+      - name: Validate exact commit
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          go vet ./cmd/... ./internal/...
+          go test -race -shuffle=on -timeout=5m ./cmd/... ./internal/...
+      - name: Build and package linux/amd64 helper
+        run: |
+          version="$(jq -r .helper_version release/intent.json)"
+          test "$version" != "null" && test -n "$version"
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o "dist/agy-import" ./cmd/agy-import
+          tar -C dist -czf "dist/agy-import_${version}_linux_amd64.tar.gz" agy-import
+          (cd dist && sha256sum "agy-import_${version}_linux_amd64.tar.gz" > SHA256SUMS)
+          jq -n --arg version "$version" --arg sha "${{ github.sha }}" --slurpfile builds compatibility/certified-builds.json '{schema_version:1,helper_version:$version,commit_sha:$sha,certified_agy_builds:$builds[0].builds}' > dist/compatibility-manifest.json
+      - name: Publish retry-safe release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(jq -r .helper_version release/intent.json)"; tag="helper/v$version"; sha="${{ github.sha }}"
+          if gh release view "$tag" --json tagName,targetCommitish,isDraft >/tmp/release.json 2>/dev/null; then
+            test "$(jq -r .targetCommitish /tmp/release.json)" = "$sha" || { echo "conflicting tag target"; exit 1; }
+            test "$(jq -r .isDraft /tmp/release.json)" = true || { echo 'matching published release already exists'; exit 0; }
+          else
+            gh release create "$tag" --draft --target "$sha" --title "agy-import helper v$version" --notes-file "$(jq -r .notes release/intent.json)"
+          fi
+          gh release upload "$tag" dist/* --clobber=false
+          gh release edit "$tag" --draft=false
