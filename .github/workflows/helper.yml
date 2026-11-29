@@ -43,6 +43,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/certification-evidence"
           count=0
           harness="scripts/native_certification.py"
+          validator="scripts/validate_compatibility_evidence.py"
           if [[ "${GITHUB_HEAD_REF:-}" == maintenance/agy-* ]]; then
             git fetch --depth=1 origin main
             if git cat-file -e origin/main:scripts/native_certification.py 2>/dev/null; then
