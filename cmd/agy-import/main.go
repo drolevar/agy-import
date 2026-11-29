@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/drolevar/agy-import/internal/antigravity"
@@ -21,14 +23,14 @@ func main() {
 	case "import":
 		os.Exit(runImport(os.Args[2:]))
 	case "capabilities":
-		writeJSON(map[string]any{"protocol": protocol.Name, "protocol_version": protocol.Version, "helper_version": helperVersion, "capabilities": []string{"import", "dry-run"}, "certified_targets": []map[string]string{{"agy_version": antigravity.CertifiedVersion, "os": "linux", "arch": "amd64", "effective_binary_sha256": antigravity.CertifiedLinuxX64SHA256}}})
+		writeJSON(os.Stdout, map[string]any{"protocol": protocol.Name, "protocol_version": protocol.Version, "helper_version": helperVersion, "capabilities": []string{"import", "dry-run"}, "certified_targets": []map[string]string{}, "candidate_targets": []map[string]string{{"agy_version": antigravity.TargetVersion, "os": "linux", "arch": "amd64", "effective_binary_sha256": antigravity.TargetLinuxX64SHA256, "status": "observed-candidate"}}})
 		os.Exit(0)
 	case "doctor":
 		if err := antigravity.ValidateTarget(""); err != nil {
 			fmt.Fprintf(os.Stderr, "unsupported_target: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Println("certified target available")
+		fmt.Println("exact target available")
 		os.Exit(0)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
@@ -37,10 +39,24 @@ func main() {
 }
 
 func runImport(args []string) int {
+	return runImportIO(args, os.Stdin, os.Stdout)
+}
+
+func runImportForTest(stdin io.Reader, args []string) (string, error) {
+	var output bytes.Buffer
+	code := runImportIO(args, stdin, &output)
+	if code != 0 {
+		return output.String(), fmt.Errorf("helper exit code %d", code)
+	}
+	return output.String(), nil
+}
+
+func runImportIO(args []string, stdin io.Reader, stdout io.Writer) int {
 	flags := flag.NewFlagSet("import", flag.ContinueOnError)
-	input := flags.String("input", "", "path to an agy-import v1 request JSON file")
+	flags.SetOutput(io.Discard)
+	input := flags.String("input", "", "path to an agy-import v1 request JSON file, or '-' for stdin")
 	jsonOutput := flags.Bool("json", true, "write exactly one protocol JSON response to stdout")
-	store := flags.String("store", "", "antigravity-cli store directory (default ~/.gemini/antigravity-cli)")
+	store := flags.String("store", "", "direct antigravity-cli store directory (overrides ANTIGRAVITY_HOME)")
 	dryRun := flags.Bool("dry-run", false, "validate and plan without writing")
 	agyPath := flags.String("agy", "", "path to the agy/antigravity executable to certify")
 	if err := flags.Parse(args); err != nil {
@@ -51,17 +67,25 @@ func runImport(args []string) int {
 		fmt.Fprintln(os.Stderr, "--input is required")
 		return 2
 	}
-	file, err := os.Open(*input)
-	if err != nil {
-		return responseError("", "invalid_request", err.Error(), "not_started")
+	var reader io.Reader
+	var file *os.File
+	if *input == "-" {
+		reader = stdin
+	} else {
+		var err error
+		file, err = os.Open(*input)
+		if err != nil {
+			return responseError(stdout, "", "invalid_request", err.Error(), "not_started")
+		}
+		defer file.Close()
+		reader = file
 	}
-	defer file.Close()
-	request, err := protocol.ParseRequest(file)
+	request, err := protocol.ParseRequest(reader)
 	if err != nil {
-		return responseError("", "invalid_request", err.Error(), "not_started")
+		return responseError(stdout, "", "invalid_request", err.Error(), "not_started")
 	}
 	if !protocol.ValidateWorkspaceAbsolute(request.Workspace) {
-		return responseError(request.OperationID, "invalid_request", "target.workspace must be an absolute path", "not_started")
+		return responseError(stdout, request.OperationID, "invalid_request", "target.workspace must be an absolute path", "not_started")
 	}
 	messages := make([]antigravity.ImportMessage, len(request.Messages))
 	for i, message := range request.Messages {
@@ -72,26 +96,30 @@ func runImport(args []string) int {
 		Title: request.Title, Messages: messages, Truncated: request.Truncated, Redacted: request.Redacted,
 		DryRun: *dryRun, Store: *store, AGYPath: *agyPath,
 	})
-	writeResult(request.OperationID, result)
+	writeResult(stdout, request.OperationID, result)
 	if result.Status == "error" {
 		return 1
 	}
 	return 0
 }
 
-func responseError(operationID, code, message, outcome string) int {
-	writeJSON(errorPayload(operationID, code, message, outcome))
+func responseError(stdout io.Writer, operationID, code, message, outcome string) int {
+	writeJSON(stdout, errorPayload(operationID, code, message, outcome))
 	return 1
 }
 
-func writeResult(operationID string, result antigravity.Result) {
+func writeResult(stdout io.Writer, operationID string, result antigravity.Result) {
 	if result.Status == "error" {
-		writeJSON(errorPayload(operationID, result.ErrorCode, result.ErrorMessage, result.Outcome))
+		writeJSON(stdout, errorPayload(operationID, result.ErrorCode, result.ErrorMessage, result.Outcome))
 		return
+	}
+	warnings := result.Warnings
+	if warnings == nil {
+		warnings = []antigravity.Warning{}
 	}
 	payload := map[string]any{
 		"protocol": protocol.Name, "protocol_version": protocol.Version, "operation_id": operationID,
-		"status": result.Status, "representation": protocol.RepresentationText, "warnings": result.Warnings,
+		"status": result.Status, "representation": protocol.RepresentationText, "warnings": warnings,
 	}
 	if result.Status == "planned" {
 		payload["workspace"] = result.Workspace
@@ -104,7 +132,7 @@ func writeResult(operationID string, result antigravity.Result) {
 		payload["messages_written"] = result.MessagesWritten
 		payload["verification"] = map[string]string{"storage": "passed", "transcript_round_trip": "passed", "native_resume": "not_run"}
 	}
-	writeJSON(payload)
+	writeJSON(stdout, payload)
 }
 
 func errorPayload(operationID, code, message, outcome string) map[string]any {
@@ -115,7 +143,7 @@ func errorPayload(operationID, code, message, outcome string) map[string]any {
 	return map[string]any{"protocol": protocol.Name, "protocol_version": protocol.Version, "operation_id": operation, "status": "error", "error": map[string]string{"code": code, "message": message, "outcome": outcome}}
 }
 
-func writeJSON(value any) {
+func writeJSON(stdout io.Writer, value any) {
 	data, _ := json.Marshal(value)
-	fmt.Println(string(data))
+	fmt.Fprintln(stdout, string(data))
 }

@@ -1,0 +1,58 @@
+name: maintenance-repair
+
+on:
+  workflow_run:
+    workflows: ["maintenance-gate", "Helper and native certification"]
+    types: [completed]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: maintenance-repair-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: vars.MAINTENANCE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - name: Dispatch bounded same-PR repair when actionable
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_JSON: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          REVIEW_STATE: ${{ github.event.review.state }}
+          REVIEWER_LOGIN: ${{ github.event.review.user.login }}
+          REVIEW_PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = pull_request_review ]; then
+            number="$REVIEW_PR_NUMBER"
+            state="$(printf '%s' "$REVIEW_STATE" | tr '[:upper:]' '[:lower:]')"
+            if [ "$REVIEWER_LOGIN" != 'copilot-pull-request-reviewer[bot]' ]; then echo 'review is not from the trusted Copilot reviewer'; exit 0; fi
+            if [ "$state" != changes_requested ] && [ "$state" != commented ]; then echo 'review is not actionable'; exit 0; fi
+            reason="copilot-review:$REVIEW_STATE"
+          else
+            if [ "$RUN_CONCLUSION" != failure ] && [ "$RUN_CONCLUSION" != cancelled ] && [ "$RUN_CONCLUSION" != timed_out ]; then echo 'workflow conclusion is not actionable'; exit 0; fi
+            number="$(python3 - <<'PY'
+          import json, os
+          prs=json.loads(os.environ.get('RUN_JSON') or '[]')
+          print(prs[0]['number'] if prs else '')
+          PY
+          )"
+            reason="check-$RUN_CONCLUSION"
+          fi
+          if [ -z "$number" ]; then echo 'no associated PR'; exit 0; fi
+          cd scripts
+          PR_NUMBER="$number" REPAIR_REASON="$reason" python3 maintenance_repair.py

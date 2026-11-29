@@ -16,7 +16,7 @@ concurrency:
 jobs:
   maintenance-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -24,11 +24,23 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with: {go-version: '1.27.4', cache: false}
-      - name: Enforce deterministic maintenance path policy
+      - name: Enforce trusted automated-maintenance path policy
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python3 scripts/validate_pr_policy.py "$PR_BASE" "$PR_HEAD"
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [[ "$HEAD_BRANCH" == maintenance/agy-* ]]; then
+            if git cat-file -e origin/main:.github/maintenance/validate_pr_policy.py 2>/dev/null; then
+              git show origin/main:.github/maintenance/validate_pr_policy.py > "$RUNNER_TEMP/validate_pr_policy.py"
+            else
+              echo 'trusted base policy is missing' >&2
+              exit 1
+            fi
+            python3 "$RUNNER_TEMP/validate_pr_policy.py" "$PR_BASE" "$PR_HEAD"
+          else
+            echo 'ordinary PR: automated-maintenance path policy not applicable'
+          fi
       - name: Verify helper unit and compile gates
         run: |
           test -z "$(gofmt -l cmd internal)"

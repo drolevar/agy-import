@@ -3,17 +3,18 @@ package antigravity
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-const summarySchema = `CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id text PRIMARY KEY,project_id text,title text,preview text,step_count integer NOT NULL DEFAULT 0,created_at integer NOT NULL DEFAULT 0,last_modified_at integer NOT NULL DEFAULT 0,workspace_uris text,worktree_uri text,summary_type text,last_user_input_step_index integer,is_pinned numeric NOT NULL DEFAULT false,is_archived numeric NOT NULL DEFAULT false,is_hidden numeric NOT NULL DEFAULT false,app_data_dir text,current_execution_state text,last_error_message text,error_count integer NOT NULL DEFAULT 0,conversation_mode text,is_workflow numeric NOT NULL DEFAULT false,parent_conversation_id text,linked_group_ids text,steps_to_compact integer NOT NULL DEFAULT 0,conversation_metadata text,subagent_trajectory_ids text,total_token_count integer NOT NULL DEFAULT 0,raw_summary blob,group_id text,UNIQUE(conversation_id));
-CREATE INDEX IF NOT EXISTS idx_conversation_summaries_last_modified_at ON conversation_summaries(last_modified_at);
+const summarySchema = `CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id text,title text NOT NULL DEFAULT "",preview text NOT NULL DEFAULT "",step_count integer NOT NULL DEFAULT 0,last_modified_time datetime NOT NULL,workspace_uris text NOT NULL,status text NOT NULL DEFAULT "",source text NOT NULL DEFAULT "",project_id text NOT NULL DEFAULT "",agent_name text NOT NULL DEFAULT "",parent_conversation_id text NOT NULL DEFAULT "",nesting_depth integer NOT NULL DEFAULT 0,battle_id text NOT NULL DEFAULT "",winning_conversation_id text NOT NULL DEFAULT "",not_fully_idle numeric NOT NULL DEFAULT false,killed numeric NOT NULL DEFAULT false,last_user_input_time datetime NOT NULL,last_user_input_step_index integer NOT NULL DEFAULT -1,app_data_dir text NOT NULL DEFAULT "",raw_summary blob,group_id text NOT NULL DEFAULT "",PRIMARY KEY (conversation_id));
+CREATE INDEX IF NOT EXISTS idx_conversation_summaries_last_modified_time ON conversation_summaries(last_modified_time);
 CREATE INDEX IF NOT EXISTS idx_conversation_summaries_project_id ON conversation_summaries(project_id);
 CREATE INDEX IF NOT EXISTS idx_conversation_summaries_group_id ON conversation_summaries(group_id);
-CREATE INDEX IF NOT EXISTS idx_conversation_summaries_parent_conversation_id ON conversation_summaries(parent_conversation_id);`
+CREATE INDEX IF NOT EXISTS idx_conversation_summaries_parent_conversation_id ON conversation_summaries(parent_conversation_id);
+PRAGMA user_version=3;`
 
 func ensureSummary(store, conversationID string, options ImportOptions, meta BuildMetadata, workspaceURI string) error {
 	path := filepath.Join(store, "conversation_summaries.db")
@@ -33,19 +34,22 @@ func ensureSummary(store, conversationID string, options ImportOptions, meta Bui
 		return err
 	}
 	if count != 0 {
-		return nil
+		return verifySummary(store, conversationID, options)
 	}
-	now := time.Now().UTC().Unix()
 	title := options.Title
 	if title == "" {
 		title = previewText(meta.FirstUserText, 96)
 	}
 	preview := previewText(meta.FirstUserText, 200)
 	workspaceJSON, _ := json.Marshal([]string{workspaceURI})
-	metadataJSON, _ := json.Marshal(map[string]any{"imported": true, "import_operation_id": options.OperationID})
-	_, err = db.Exec(`INSERT INTO conversation_summaries(conversation_id,project_id,title,preview,step_count,created_at,last_modified_at,workspace_uris,worktree_uri,summary_type,last_user_input_step_index,is_pinned,is_archived,is_hidden,app_data_dir,current_execution_state,last_error_message,error_count,conversation_mode,is_workflow,parent_conversation_id,linked_group_ids,steps_to_compact,conversation_metadata,subagent_trajectory_ids,total_token_count,raw_summary,group_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		conversationID, projectID, title, preview, meta.StepCount, now, now, string(workspaceJSON), "", "", meta.LastUserIndex, 0, 0, 0, store, "CASCADE_EXECUTION_STATE_IDLE", "", 0, "UNIFIED", 0, "", "", 0, string(metadataJSON), "", 0, nil, "")
-	return err
+	now := time.Now().UTC()
+	nowText := now.Format("2006-01-02 15:04:05.999999999-07:00")
+	_, err = db.Exec(`INSERT INTO conversation_summaries(conversation_id,title,preview,step_count,last_modified_time,workspace_uris,status,source,project_id,agent_name,parent_conversation_id,nesting_depth,battle_id,winning_conversation_id,not_fully_idle,killed,last_user_input_time,last_user_input_step_index,app_data_dir,raw_summary,group_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		conversationID, title, preview, meta.StepCount, nowText, string(workspaceJSON), "CASCADE_RUN_STATUS_IDLE", "", projectID, "", "", 0, "", "", 0, 0, nowText, meta.LastUserIndex, "antigravity-cli", nil, "")
+	if err != nil {
+		return err
+	}
+	return verifySummary(store, conversationID, options)
 }
 
 func previewText(text string, limit int) string {
@@ -56,25 +60,4 @@ func previewText(text string, limit int) string {
 	return text[:limit]
 }
 
-func writeTranscripts(store, conversationID string, options ImportOptions) error {
-	logDir := filepath.Join(store, "brain", conversationID, ".system_generated", "logs")
-	if err := writeFileAtomic(filepath.Join(logDir, "transcript.jsonl"), transcriptJSONL(options), 0o644); err != nil {
-		return err
-	}
-	return writeFileAtomic(filepath.Join(logDir, "transcript_full.jsonl"), transcriptJSONL(options), 0o644)
-}
-
-func transcriptJSONL(options ImportOptions) []byte {
-	var output strings.Builder
-	for index, message := range options.Messages {
-		record := map[string]any{
-			"type":      "text_message",
-			"role":      message.Role,
-			"text":      message.Text,
-			"timestamp": time.Now().UTC().Add(time.Duration(index) * time.Millisecond).Format(time.RFC3339Nano),
-		}
-		data, _ := json.Marshal(record)
-		fmt.Fprintln(&output, string(data))
-	}
-	return []byte(output.String())
-}
+var errSummaryMissing = errors.New("summary row is missing")

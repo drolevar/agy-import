@@ -14,13 +14,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 )
 
-const CertifiedLinuxX64SHA256 = "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48"
-const CertifiedVersion = "1.5.20"
+const TargetLinuxX64SHA256 = "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48"
+const TargetVersion = "1.5.20"
 
 type ImportOptions struct {
 	OperationID string
@@ -61,19 +60,42 @@ type journal struct {
 	ExecutionID    string `json:"execution_id"`
 	InitializeID   string `json:"initialize_id"`
 	State          string `json:"state"`
+	Phase          string `json:"phase,omitempty"`
 	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at,omitempty"`
 }
 
 func Install(options ImportOptions) Result {
-	if err := ValidateTarget(options.AGYPath); err != nil {
-		return failure("unsupported_target", err.Error(), "not_started")
+	return installWithValidation(options, true)
+}
+
+func installWithValidation(options ImportOptions, validateTarget bool) Result {
+	if validateTarget {
+		if err := ValidateTarget(options.AGYPath); err != nil {
+			return failure("unsupported_target", err.Error(), "not_started")
+		}
 	}
 	store, err := storeDir(options.Store)
 	if err != nil {
 		return failure("invalid_request", err.Error(), "not_started")
 	}
+	if err := InspectStore(store); err != nil {
+		return failure("unsupported_target", err.Error(), "not_started")
+	}
+	if nativeWriterActive(options.AGYPath) {
+		return failure("target_busy", "an active native agy/antigravity process cannot be excluded from the destination store", "not_started")
+	}
 	if options.DryRun {
-		return Result{Status: "planned", Workspace: options.Workspace, MessagesWritten: len(options.Messages)}
+		return Result{Status: "planned", Workspace: options.Workspace, MessagesWritten: len(options.Messages), Warnings: warningsFor(options)}
+	}
+
+	unlock, err := acquireImportLock(store)
+	if err != nil {
+		return failure("target_busy", err.Error(), "not_started")
+	}
+	defer unlock()
+	if nativeWriterActive(options.AGYPath) {
+		return failure("target_busy", "a native agy/antigravity process started before publication could be serialized", "not_started")
 	}
 	if err := os.MkdirAll(filepath.Join(store, "conversations"), 0o755); err != nil {
 		return writeFailure(err)
@@ -81,132 +103,288 @@ func Install(options ImportOptions) Result {
 	if err := os.MkdirAll(filepath.Join(store, ".agy-import-operations"), 0o755); err != nil {
 		return writeFailure(err)
 	}
+
 	key := sha256.Sum256([]byte(options.OperationID))
 	journalPath := filepath.Join(store, ".agy-import-operations", hex.EncodeToString(key[:])+".json")
-	if existing, err := readJournal(journalPath); err == nil {
-		if existing.Digest != options.Digest {
-			return failure("operation_conflict", "the operation ID was already used for a different semantic import request", "not_started")
+	existing, err := readJournal(journalPath)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return failure("write_failed", "the existing operation journal is unreadable or malformed; refusing to allocate a replacement identity", "uncertain")
 		}
-		if existing.State == "completed" {
-			result := verifyImported(store, existing.ConversationID, options)
-			if result.Status == "created" {
-				result.Status = "already_exists"
-			}
-			return result
+		record := journal{
+			OperationID: options.OperationID, Digest: options.Digest,
+			ConversationID: uuid(), TrajectoryID: uuid(), ExecutionID: uuid(), InitializeID: uuid(),
+			State: "started", Phase: "reserved", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		}
-		return retryIncomplete(store, existing, journalPath, options)
-	}
-	record := journal{
-		OperationID: options.OperationID, Digest: options.Digest,
-		ConversationID: uuid(), TrajectoryID: uuid(), ExecutionID: uuid(), InitializeID: uuid(),
-		State: "started", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-	}
-	if err := writeFileAtomic(journalPath, mustJSON(record), 0o644); err != nil {
-		return writeFailure(err)
-	}
-	return performImport(store, record, journalPath, options)
-}
-
-func retryIncomplete(store string, record journal, journalPath string, options ImportOptions) Result {
-	dbPath := filepath.Join(store, "conversations", record.ConversationID+".db")
-	_, dbErr := os.Stat(dbPath)
-	transcript := transcriptPath(store, record.ConversationID)
-	_, transcriptErr := os.Stat(transcript)
-	if os.IsNotExist(dbErr) && os.IsNotExist(transcriptErr) {
-		return performImport(store, record, journalPath, options)
-	}
-	if dbErr == nil && transcriptErr == nil && summaryExists(store, record.ConversationID) {
-		record.State = "completed"
-		if err := writeFileAtomic(journalPath, mustJSON(record), 0o644); err != nil {
+		if err := writeJournal(journalPath, record); err != nil {
 			return writeFailure(err)
 		}
-		result := verifyImported(store, record.ConversationID, options)
+		return publishOrReconcile(store, record, journalPath, options)
+	}
+	if existing.Digest != options.Digest {
+		return failure("operation_conflict", "the operation ID was already used for a different semantic import request", "not_started")
+	}
+	if existing.State == "completed" {
+		result := verifyImported(store, existing, options)
 		if result.Status == "created" {
 			result.Status = "already_exists"
 		}
 		return result
 	}
-	return failure("write_failed", "a prior attempt interrupted publication and the owned artifacts do not reconcile exactly", "uncertain")
+	return publishOrReconcile(store, existing, journalPath, options)
 }
 
-func performImport(store string, record journal, journalPath string, options ImportOptions) Result {
-	staging, err := os.MkdirTemp("", "agy-import-build-*")
-	if err != nil {
-		return writeFailure(err)
-	}
-	defer os.RemoveAll(staging)
-	workspaceURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(options.Workspace)}).String()
-	built, meta, err := BuildConversationDatabase(BuildInput{
-		ConversationID: record.ConversationID, TrajectoryID: record.TrajectoryID,
-		ExecutionID: record.ExecutionID, InitializeID: record.InitializeID,
-		Workspace: options.Workspace, WorkspaceURI: workspaceURI,
-		Messages: options.Messages, StartedAt: time.Now().UTC(),
-	}, staging)
-	if err != nil {
-		return failure("write_failed", err.Error(), "not_started")
-	}
-	conversations := filepath.Join(store, "conversations")
-	dbPath := filepath.Join(conversations, record.ConversationID+".db")
-	if err := copyIfAbsent(built, dbPath); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return failure("write_failed", "conversation ID collision with non-owned existing conversation", "uncertain")
+func publishOrReconcile(store string, record journal, journalPath string, options ImportOptions) Result {
+	workspaceURI := fileURI(options.Workspace)
+	dbPath := filepath.Join(store, "conversations", record.ConversationID+".db")
+	if _, err := os.Stat(dbPath); errors.Is(err, os.ErrNotExist) {
+		staging, err := os.MkdirTemp("", "agy-import-build-*")
+		if err != nil {
+			return writeFailure(err)
 		}
+		defer os.RemoveAll(staging)
+		built, _, err := BuildConversationDatabase(BuildInput{
+			ConversationID: record.ConversationID, TrajectoryID: record.TrajectoryID,
+			ExecutionID: record.ExecutionID, InitializeID: record.InitializeID,
+			Workspace: options.Workspace, WorkspaceURI: workspaceURI,
+			Messages: options.Messages, StartedAt: time.Now().UTC(),
+		}, staging)
+		if err != nil {
+			return failure("write_failed", err.Error(), "not_started")
+		}
+		if err := publishFileIfAbsent(built, dbPath); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				return failure("write_failed", "conversation ID collision with non-owned existing conversation", "uncertain")
+			}
+			return writeFailure(err)
+		}
+		record.Phase = "database_published"
+		if err := writeJournal(journalPath, record); err != nil {
+			return writeFailure(err)
+		}
+	} else if err != nil {
 		return writeFailure(err)
 	}
+	if err := verifyOwnedDatabase(store, record, options); err != nil {
+		return failure("write_failed", err.Error(), "uncertain")
+	}
+
+	meta := importMetadata(options.Messages)
 	if err := ensureSummary(store, record.ConversationID, options, meta, workspaceURI); err != nil {
 		return failure("write_failed", err.Error(), "uncertain")
 	}
-	transcript := transcriptPath(store, record.ConversationID)
-	if err := writeTranscripts(store, record.ConversationID, options); err != nil {
+	record.Phase = "summary_published"
+	if err := writeJournal(journalPath, record); err != nil {
+		return writeFailure(err)
+	}
+
+	if err := ensureTranscripts(store, record.ConversationID, options); err != nil {
 		return failure("write_failed", err.Error(), "uncertain")
 	}
-	if err := updateJetboxSummaries(store, record.ConversationID, workspaceURI); err != nil {
+	record.Phase = "transcripts_published"
+	if err := writeJournal(journalPath, record); err != nil {
+		return writeFailure(err)
+	}
+
+	if err := ensureJetboxSummary(store, record.ConversationID, workspaceURI); err != nil {
 		return failure("write_failed", err.Error(), "uncertain")
 	}
-	result := verifyImported(store, record.ConversationID, options)
+	record.Phase = "jetbox_published"
+	if err := writeJournal(journalPath, record); err != nil {
+		return writeFailure(err)
+	}
+
+	result := verifyImported(store, record, options)
 	if result.Status == "error" {
 		return result
 	}
 	record.State = "completed"
-	if err := writeFileAtomic(journalPath, mustJSON(record), 0o644); err != nil {
+	record.Phase = "verified"
+	if err := writeJournal(journalPath, record); err != nil {
 		return writeFailure(err)
 	}
-	result.DatabasePath = dbPath
-	result.TranscriptPath = transcript
 	return result
 }
 
-func verifyImported(store, conversationID string, options ImportOptions) Result {
-	dbPath := filepath.Join(store, "conversations", conversationID+".db")
-	db, err := sql.Open("sqlite", dbPath)
+func importMetadata(messages []ImportMessage) BuildMetadata {
+	meta := BuildMetadata{LastUserIndex: -1, LastAssistantIndex: -1, StepCount: len(messages)}
+	for index, message := range messages {
+		if message.Role == "user" {
+			if meta.FirstUserText == "" {
+				meta.FirstUserText = message.Text
+			}
+			meta.LastUserIndex = index
+		} else if message.Role == "assistant" {
+			meta.LastAssistantIndex = index
+		}
+	}
+	return meta
+}
+
+func verifyImported(store string, record journal, options ImportOptions) Result {
+	if err := verifyOwnedDatabase(store, record, options); err != nil {
+		return failure("verification_failed", err.Error(), "uncertain")
+	}
+	if err := verifyTranscript(store, record.ConversationID, options.Messages); err != nil {
+		return failure("verification_failed", err.Error(), "uncertain")
+	}
+	if err := verifySummary(store, record.ConversationID, options); err != nil {
+		return failure("verification_failed", err.Error(), "uncertain")
+	}
+	if err := verifyJetboxSummary(store, record.ConversationID, fileURI(options.Workspace)); err != nil {
+		return failure("verification_failed", err.Error(), "uncertain")
+	}
+	dbPath := filepath.Join(store, "conversations", record.ConversationID+".db")
+	transcript := transcriptPath(store, record.ConversationID)
+	return Result{Status: "created", ConversationID: record.ConversationID, Workspace: options.Workspace, DatabasePath: dbPath, TranscriptPath: transcript, MessagesWritten: len(options.Messages), Warnings: warningsFor(options)}
+}
+
+func verifyOwnedDatabase(store string, record journal, options ImportOptions) error {
+	dbPath := filepath.Join(store, "conversations", record.ConversationID+".db")
+	db, err := sql.Open("sqlite", sqliteReadOnlyURI(dbPath))
 	if err != nil {
-		return failure("write_failed", err.Error(), "uncertain")
+		return err
 	}
 	defer db.Close()
+	var trajectoryID string
+	if err := db.QueryRow("select trajectory_id from trajectory_meta where cascade_id=?", record.ConversationID).Scan(&trajectoryID); err != nil {
+		return fmt.Errorf("owned trajectory identity is missing: %w", err)
+	}
+	if trajectoryID != record.TrajectoryID {
+		return errors.New("owned trajectory identity does not match the operation journal")
+	}
 	var count int
-	if err := db.QueryRow("select count(*) from steps").Scan(&count); err != nil || count != len(options.Messages) {
-		return failure("write_failed", "generated conversation storage did not round-trip the expected step count", "uncertain")
+	if err := db.QueryRow("select count(*) from steps").Scan(&count); err != nil {
+		return err
+	}
+	if count < len(options.Messages) {
+		return fmt.Errorf("conversation has %d steps, fewer than the %d imported steps", count, len(options.Messages))
 	}
 	for index, message := range options.Messages {
+		var stepType, status int
 		var payload []byte
-		if err := db.QueryRow("select step_payload from steps where idx=?", index).Scan(&payload); err != nil {
-			return failure("write_failed", "generated conversation storage did not round-trip a step", "uncertain")
+		if err := db.QueryRow("select step_type,status,step_payload from steps where idx=?", index).Scan(&stepType, &status, &payload); err != nil {
+			return fmt.Errorf("imported step %d is missing: %w", index, err)
 		}
-		if !strings.Contains(string(payload), message.Text) {
-			return failure("write_failed", "generated conversation storage did not round-trip exact message text", "uncertain")
+		wantType := stepTypeUserInput
+		if message.Role == "assistant" {
+			wantType = stepTypePlannerResponse
+		}
+		if stepType != wantType || status != stepStatusDone {
+			return fmt.Errorf("imported step %d has type/status %d/%d", index, stepType, status)
+		}
+		text, err := decodeStepText(stepType, payload)
+		if err != nil {
+			return fmt.Errorf("imported step %d cannot be decoded: %w", index, err)
+		}
+		if text != message.Text {
+			return fmt.Errorf("imported step %d text does not round-trip exactly", index)
 		}
 	}
-	transcript := transcriptPath(store, conversationID)
-	data, err := os.ReadFile(transcript)
-	if err != nil || !strings.Contains(string(data), options.Messages[len(options.Messages)-1].Text) {
-		return failure("write_failed", "generated transcript did not round-trip exact message text", "uncertain")
+	return nil
+}
+
+func decodeStepText(stepType int, outer []byte) (string, error) {
+	fields, err := parseWire(outer)
+	if err != nil {
+		return "", err
 	}
-	warnings := warningsFor(options)
-	return Result{Status: "created", ConversationID: conversationID, Workspace: options.Workspace, DatabasePath: dbPath, TranscriptPath: transcript, MessagesWritten: len(options.Messages), Warnings: warnings}
+	payloadField := 19
+	textField := 2
+	if stepType == stepTypePlannerResponse {
+		payloadField = 20
+		textField = 1
+	}
+	for _, field := range fields {
+		if field.number != payloadField || field.wire != 2 {
+			continue
+		}
+		inner, err := parseWire(field.bytes)
+		if err != nil {
+			return "", err
+		}
+		for _, item := range inner {
+			if item.number == textField && item.wire == 2 {
+				return string(item.bytes), nil
+			}
+		}
+	}
+	return "", errors.New("step payload text is missing")
+}
+
+type transcriptRecord struct {
+	StepIndex int    `json:"step_index"`
+	Source    string `json:"source"`
+	Type      string `json:"type"`
+	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"`
+	Content   string `json:"content"`
+}
+
+func verifyTranscript(store, conversationID string, messages []ImportMessage) error {
+	for _, path := range []string{transcriptPath(store, conversationID), shallowTranscriptPath(store, conversationID)} {
+		records, err := readTranscriptRecords(path)
+		if err != nil {
+			return err
+		}
+		if len(records) < len(messages) {
+			return fmt.Errorf("transcript has %d records, fewer than the %d imported messages", len(records), len(messages))
+		}
+		for index, message := range messages {
+			wantType := "USER_INPUT"
+			if message.Role == "assistant" {
+				wantType = "PLANNER_RESPONSE"
+			}
+			record := records[index]
+			if record.Type != wantType || record.Status != "DONE" || record.Content != message.Text {
+				return fmt.Errorf("transcript record %d does not round-trip the imported role/text exactly", index)
+			}
+		}
+	}
+	return nil
+}
+
+func readTranscriptRecords(path string) ([]transcriptRecord, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var records []transcriptRecord
+	for lineNumber, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		var record transcriptRecord
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			return nil, fmt.Errorf("transcript line %d is malformed: %w", lineNumber+1, err)
+		}
+		records = append(records, record)
+	}
+	return records, nil
+}
+
+func verifySummary(store, conversationID string, options ImportOptions) error {
+	db, err := sql.Open("sqlite", sqliteReadOnlyURI(filepath.Join(store, "conversation_summaries.db")))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var stepCount int
+	var workspaceJSON string
+	if err := db.QueryRow("select step_count,workspace_uris from conversation_summaries where conversation_id=?", conversationID).Scan(&stepCount, &workspaceJSON); err != nil {
+		return fmt.Errorf("summary row is missing: %w", err)
+	}
+	if stepCount < len(options.Messages) {
+		return fmt.Errorf("summary step count %d is smaller than the imported prefix %d", stepCount, len(options.Messages))
+	}
+	if !strings.Contains(workspaceJSON, fileURI(options.Workspace)) {
+		return errors.New("summary workspace does not match the operation workspace")
+	}
+	return nil
 }
 
 func warningsFor(options ImportOptions) []Warning {
-	var warnings []Warning
+	warnings := make([]Warning, 0, 2)
 	if options.Truncated {
 		warnings = append(warnings, Warning{Code: "truncated_history", Message: "The source history is explicitly marked truncated."})
 	}
@@ -245,14 +423,14 @@ func ValidateTarget(binary string) error {
 		return err
 	}
 	file.Close()
-	if hex.EncodeToString(hash.Sum(nil)) != CertifiedLinuxX64SHA256 {
-		return fmt.Errorf("effective agy executable digest is not the certified linux/amd64 1.5.20 digest")
+	if hex.EncodeToString(hash.Sum(nil)) != TargetLinuxX64SHA256 {
+		return fmt.Errorf("effective agy executable digest is not the expected linux/amd64 1.5.20 digest")
 	}
 	command := exec.Command(path, "--version")
 	command.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	output, err := command.CombinedOutput()
-	if err != nil || strings.TrimSpace(string(output)) != CertifiedVersion {
-		return fmt.Errorf("effective agy executable did not report exact certified version 1.5.20")
+	if err != nil || strings.TrimSpace(string(output)) != TargetVersion {
+		return fmt.Errorf("effective agy executable did not report exact expected version 1.5.20")
 	}
 	return nil
 }
@@ -261,6 +439,13 @@ func storeDir(explicit string) (string, error) {
 	if explicit != "" {
 		return filepath.Abs(explicit)
 	}
+	if home := os.Getenv("ANTIGRAVITY_HOME"); home != "" {
+		absolute, err := filepath.Abs(home)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(absolute, "antigravity-cli"), nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -268,8 +453,177 @@ func storeDir(explicit string) (string, error) {
 	return filepath.Join(home, ".gemini", "antigravity-cli"), nil
 }
 
+func InspectStore(store string) error {
+	entries, err := os.ReadDir(store)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_ = entries
+	summaryPath := filepath.Join(store, "conversation_summaries.db")
+	if info, err := os.Stat(summaryPath); err == nil && info.Mode().IsRegular() {
+		if err := inspectSummaryDatabase(summaryPath); err != nil {
+			return fmt.Errorf("unsupported existing summary store: %w", err)
+		}
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	conversations := filepath.Join(store, "conversations")
+	if entries, err := os.ReadDir(conversations); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".db") {
+				continue
+			}
+			if err := inspectConversationDatabase(filepath.Join(conversations, entry.Name())); err != nil {
+				return fmt.Errorf("unsupported existing conversation store %s: %w", entry.Name(), err)
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	jetbox := filepath.Join(store, "jetbox_summaries_proto.pb")
+	if info, err := os.Stat(jetbox); err == nil && info.Mode().IsRegular() {
+		data, err := os.ReadFile(jetbox)
+		if err != nil {
+			return err
+		}
+		if _, err := parseWire(data); err != nil {
+			return fmt.Errorf("unsupported shared Jetbox metadata: %w", err)
+		}
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func inspectSummaryDatabase(path string) error {
+	db, err := sql.Open("sqlite", sqliteReadOnlyURI(path))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	current := []string{"conversation_id", "project_id", "title", "preview", "step_count", "last_modified_time", "workspace_uris", "status", "source", "app_data_dir", "raw_summary", "group_id"}
+	legacy := []string{"conversation_id", "project_id", "title", "preview", "step_count", "created_at", "last_modified_at", "workspace_uris", "app_data_dir", "raw_summary", "group_id"}
+	if err := requireTableColumns(db, "conversation_summaries", current); err == nil {
+		return nil
+	}
+	return requireTableColumns(db, "conversation_summaries", legacy)
+}
+
+func inspectConversationDatabase(path string) error {
+	db, err := sql.Open("sqlite", sqliteReadOnlyURI(path))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var userVersion int
+	if err := db.QueryRow("pragma user_version").Scan(&userVersion); err != nil {
+		return err
+	}
+	if userVersion != 1 {
+		return fmt.Errorf("unsupported SQLite user_version %d", userVersion)
+	}
+	for table, columns := range map[string][]string{
+		"trajectory_meta":          {"trajectory_id", "cascade_id", "trajectory_type", "source"},
+		"steps":                    {"idx", "step_type", "status", "metadata", "step_payload", "step_format"},
+		"gen_metadata":             {"idx", "data"},
+		"executor_metadata":        {"idx", "data"},
+		"trajectory_metadata_blob": {"id", "data"},
+	} {
+		if err := requireTableColumns(db, table, columns); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func requireTableColumns(db *sql.DB, table string, required []string) error {
+	rows, err := db.Query("select name from pragma_table_info(?)", table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	present := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		present[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(present) == 0 {
+		return fmt.Errorf("required table %s is missing", table)
+	}
+	for _, column := range required {
+		if !present[column] {
+			return fmt.Errorf("required column %s.%s is missing", table, column)
+		}
+	}
+	return nil
+}
+
+func sqliteReadOnlyURI(path string) string {
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro"}).String()
+}
+
+func nativeWriterActive(binary string) bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	path := binary
+	if path == "" {
+		var err error
+		path, err = exec.LookPath("agy")
+		if err != nil {
+			path, err = exec.LookPath("antigravity")
+		}
+		if err != nil {
+			return false
+		}
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		path = resolved
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return false
+	}
+	self := os.Getpid()
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		var pid int
+		if _, err := fmt.Sscanf(entry.Name(), "%d", &pid); err != nil || pid == self {
+			continue
+		}
+		exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
+		if err != nil {
+			continue
+		}
+		if exe == path || filepath.Base(exe) == "agy" || filepath.Base(exe) == "antigravity" {
+			return true
+		}
+	}
+	return false
+}
+
 func transcriptPath(store, id string) string {
 	return filepath.Join(store, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
+}
+
+func shallowTranscriptPath(store, id string) string {
+	return filepath.Join(store, "brain", id, ".system_generated", "logs", "transcript.jsonl")
+}
+
+func fileURI(path string) string {
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
 }
 
 func uuid() string {
@@ -293,8 +647,18 @@ func readJournal(path string) (journal, error) {
 	if err != nil {
 		return result, err
 	}
-	err = json.Unmarshal(data, &result)
-	return result, err
+	if err := json.Unmarshal(data, &result); err != nil {
+		return result, err
+	}
+	if result.OperationID == "" || result.Digest == "" || result.ConversationID == "" || result.TrajectoryID == "" || result.ExecutionID == "" || result.InitializeID == "" || result.State == "" {
+		return result, errors.New("operation journal is missing required identity fields")
+	}
+	return result, nil
+}
+
+func writeJournal(path string, record journal) error {
+	record.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	return writeFileAtomic(path, mustJSON(record), 0o644)
 }
 
 func mustJSON(value any) []byte {
@@ -309,54 +673,121 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	temp := path + ".tmp"
-	file, err := os.OpenFile(temp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+	temp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
 		return err
 	}
-	if _, err := file.Write(data); err != nil {
-		file.Close()
+	tempName := temp.Name()
+	defer os.Remove(tempName)
+	if err := temp.Chmod(mode); err != nil {
+		temp.Close()
 		return err
 	}
-	if err := file.Sync(); err != nil {
-		file.Close()
+	if _, err := temp.Write(data); err != nil {
+		temp.Close()
 		return err
 	}
-	if err := file.Close(); err != nil {
+	if err := temp.Sync(); err != nil {
+		temp.Close()
 		return err
 	}
-	return os.Rename(temp, path)
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tempName, path)
 }
 
-func copyIfAbsent(source, destination string) error {
+func publishFileIfAbsent(source, destination string) error {
 	input, err := os.Open(source)
 	if err != nil {
 		return err
 	}
 	defer input.Close()
-	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(destination), ".publish-*")
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(output, input); err != nil {
-		output.Close()
+	tempName := temp.Name()
+	defer os.Remove(tempName)
+	if _, err := io.Copy(temp, input); err != nil {
+		temp.Close()
 		return err
 	}
-	if err := output.Sync(); err != nil {
-		output.Close()
+	if err := temp.Sync(); err != nil {
+		temp.Close()
 		return err
 	}
-	return output.Close()
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	if err := os.Link(tempName, destination); err != nil {
+		return err
+	}
+	return nil
 }
 
-func summaryExists(store, conversationID string) bool {
-	db, err := sql.Open("sqlite", filepath.Join(store, "conversation_summaries.db"))
-	if err != nil {
-		return false
+func ensureJetboxSummary(store, conversationID, workspaceURI string) error {
+	if err := verifyJetboxSummary(store, conversationID, workspaceURI); err == nil {
+		return nil
 	}
-	defer db.Close()
-	var count int
-	return db.QueryRow("select count(*) from conversation_summaries where conversation_id=?", conversationID).Scan(&count) == nil && count == 1
+	return updateJetboxSummaries(store, conversationID, workspaceURI)
+}
+
+func verifyJetboxSummary(store, conversationID, workspaceURI string) error {
+	path := filepath.Join(store, "jetbox_summaries_proto.pb")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	fields, err := parseWire(data)
+	if err != nil {
+		return err
+	}
+	for _, field := range fields {
+		if field.number != 1 || field.wire != 2 {
+			continue
+		}
+		inner, err := parseWire(field.bytes)
+		if err != nil {
+			return err
+		}
+		keyMatches := false
+		var value []byte
+		for _, item := range inner {
+			if item.number == 1 && item.wire == 2 && string(item.bytes) == conversationID {
+				keyMatches = true
+			}
+			if item.number == 2 && item.wire == 2 {
+				value = item.bytes
+			}
+		}
+		if !keyMatches {
+			continue
+		}
+		valueFields, err := parseWire(value)
+		if err != nil {
+			return err
+		}
+		for _, valueField := range valueFields {
+			if valueField.number != 9 || valueField.wire != 2 {
+				continue
+			}
+			metadataFields, err := parseWire(valueField.bytes)
+			if err != nil {
+				return err
+			}
+			for _, metadataField := range metadataFields {
+				if metadataField.number == 1 && metadataField.wire == 2 && string(metadataField.bytes) == workspaceURI {
+					return nil
+				}
+			}
+		}
+		return errors.New("Jetbox entry exists but does not contain the expected workspace metadata")
+	}
+	return errors.New("Jetbox entry is missing")
 }
 
 func updateJetboxSummaries(store, conversationID, workspaceURI string) error {
@@ -364,52 +795,38 @@ func updateJetboxSummaries(store, conversationID, workspaceURI string) error {
 	workspaceMetadata := concat(fieldText(1, workspaceURI), fieldText(3, ""))
 	value := fieldBytes(9, workspaceMetadata)
 	entry := concat(fieldText(1, conversationID), fieldBytes(2, value))
-	var entries [][]byte
+	var fields []wireField
 	if data, err := os.ReadFile(path); err == nil {
-		fields, err := parseWire(data)
+		parsed, err := parseWire(data)
 		if err != nil {
 			return err
 		}
-		for _, field := range fields {
-			if field.number != 1 || field.wire != 2 {
-				continue
-			}
+		fields = parsed
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var output []byte
+	for _, field := range fields {
+		if field.number == 1 && field.wire == 2 {
 			inner, err := parseWire(field.bytes)
 			if err != nil {
 				return err
 			}
-			keep := true
+			sameID := false
 			for _, item := range inner {
 				if item.number == 1 && item.wire == 2 && string(item.bytes) == conversationID {
-					keep = false
+					sameID = true
 				}
 			}
-			if keep {
-				entries = append(entries, field.bytes)
+			if sameID {
+				continue
 			}
 		}
+		output = append(output, encodeWire([]wireField{field})...)
 	}
-	entries = append(entries, entry)
-	var output []byte
-	for _, existing := range entries {
-		output = append(output, fieldBytes(1, existing)...)
+	output = append(output, fieldBytes(1, entry)...)
+	if err := writeFileAtomic(path, output, 0o644); err != nil {
+		return err
 	}
-	return writeFileAtomic(path, output, 0o644)
-}
-
-func mustAbs(path string) string {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return path
-	}
-	return absolute
-}
-
-func sortedKeys[T any](values map[string]T) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
+	return verifyJetboxSummary(store, conversationID, workspaceURI)
 }

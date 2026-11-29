@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Retry-safe GitHub release publication for helper maintenance releases."""
+import argparse, hashlib, json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+def sha256(path):
+    h=hashlib.sha256()
+    with open(path,'rb') as f:
+        for chunk in iter(lambda:f.read(1<<20),b''): h.update(chunk)
+    return h.hexdigest()
+
+def run(args, check=True, mutation=False, dry_run=False):
+    if mutation and dry_run:
+        return subprocess.CompletedProcess(args,0,'DRY-RUN: '+ ' '.join(args)+'\n','')
+    cp=subprocess.run(args,capture_output=True,text=True)
+    if check and cp.returncode:
+        raise RuntimeError(f"command failed: {' '.join(args)}\n{cp.stderr}")
+    return cp
+
+def gh_json(args, missing_ok=False, dry_run=False):
+    cp=run(['gh',*args],check=not missing_ok,dry_run=dry_run)
+    if cp.returncode and missing_ok: return None
+    try: return json.loads(cp.stdout)
+    except Exception as e: raise RuntimeError(f'invalid gh JSON for {args}: {e}\n{cp.stdout}\n{cp.stderr}')
+
+def peeled_tag(repo, tag):
+    ref=gh_json(['api',f'repos/{repo}/git/refs/tags/{tag}'],missing_ok=True)
+    if not ref: return None
+    obj=ref.get('object',{})
+    if obj.get('type')=='commit': return obj.get('sha')
+    if obj.get('type')=='tag':
+        annotated=gh_json(['api',f'repos/{repo}/git/tags/{obj.get("sha")}'])
+        return annotated.get('object',{}).get('sha')
+    raise RuntimeError(f'unexpected tag object for {tag}: {obj}')
+
+def is_ancestor(ancestor, descendant):
+    cp=subprocess.run(['git','merge-base','--is-ancestor',ancestor,descendant],capture_output=True)
+    return cp.returncode==0
+
+def expected_assets(asset_dir):
+    root=Path(asset_dir)
+    assets=[]
+    for path in sorted(root.iterdir()):
+        if path.is_file() and (path.name.endswith('.tar.gz') or path.name in {'SHA256SUMS','compatibility-manifest.json'}):
+            assets.append(path)
+    if not assets: raise RuntimeError('no release assets were built')
+    return assets
+
+def publish(args):
+    commit=args.commit
+    tagsha=peeled_tag(args.repo,args.tag)
+    if tagsha and tagsha != commit and not is_ancestor(tagsha,commit):
+        raise RuntimeError(f'tag {args.tag} points at conflicting commit {tagsha}, expected {commit}')
+    release=gh_json(['release','view',args.tag,'--repo',args.repo,'--json','tagName,isDraft,targetCommitish,assets'],missing_ok=True)
+    if release and not release.get('isDraft'):
+        if tagsha==commit or (tagsha and is_ancestor(tagsha,commit)):
+            print(json.dumps({'status':'already_published','tag':args.tag,'target':tagsha}))
+            return 0
+        raise RuntimeError(f'published release {args.tag} has conflicting target {tagsha}')
+    assets=expected_assets(args.assets_dir)
+    if not release:
+        if tagsha and tagsha != commit:
+            raise RuntimeError(f'preexisting tag {args.tag} points at {tagsha}, not requested target {commit}')
+        cp=run(['gh','release','create',args.tag,'--repo',args.repo,'--draft','--target',commit,'--title',args.title,'--notes-file',args.notes],check=True,mutation=True,dry_run=args.dry_run)
+        print(cp.stdout,end='')
+        release={'assets':[],'isDraft':True}
+    existing={a.get('name'):a for a in release.get('assets',[])}
+    with tempfile.TemporaryDirectory() as tmp:
+        for asset in assets:
+            name=asset.name
+            want=sha256(asset)
+            if name in existing:
+                cp=run(['gh','release','download',args.tag,'--repo',args.repo,'--pattern',name,'--dir',tmp,'--clobber'],check=True,dry_run=False)
+                got=sha256(Path(tmp)/name)
+                if got!=want: raise RuntimeError(f'existing draft asset {name} digest {got} conflicts with expected {want}; refusing to overwrite')
+                print(f'verified existing asset {name}')
+            else:
+                cp=run(['gh','release','upload',args.tag,str(asset),'--repo',args.repo],check=True,mutation=True,dry_run=args.dry_run)
+                print(cp.stdout,end='')
+    refreshed=gh_json(['release','view',args.tag,'--repo',args.repo,'--json','assets'],missing_ok=args.dry_run)
+    if refreshed:
+        names={a.get('name') for a in refreshed.get('assets',[])}
+        missing=[a.name for a in assets if a.name not in names]
+        if missing: raise RuntimeError('draft release is incomplete after upload; missing '+','.join(missing))
+    cp=run(['gh','release','edit',args.tag,'--repo',args.repo,'--draft=false'],check=True,mutation=True,dry_run=args.dry_run)
+    print(cp.stdout,end='')
+    print(json.dumps({'status':'published' if not args.dry_run else 'dry_run_complete','tag':args.tag,'target':commit,'assets':[a.name for a in assets]}))
+    return 0
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('--repo',required=True); p.add_argument('--tag',required=True); p.add_argument('--commit',required=True)
+    p.add_argument('--assets-dir',required=True); p.add_argument('--notes',required=True); p.add_argument('--title',required=True)
+    p.add_argument('--dry-run',action='store_true')
+    args=p.parse_args()
+    try: return publish(args)
+    except Exception as e:
+        print('publication failed: '+str(e),file=sys.stderr); return 1
+if __name__=='__main__': sys.exit(main())

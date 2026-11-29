@@ -1,0 +1,36 @@
+name: maintenance-review-request
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request Copilot review for trusted maintenance PR heads
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo=os.environ['GH_REPO']; number=os.environ['PR_NUMBER']
+          pr=json.loads(subprocess.check_output(['gh','pr','view',number,'--repo',repo,'--json','headRefName,headRepository,headRepositoryOwner,state,isDraft'],text=True))
+          owner,name=repo.split('/',1)
+          if pr['state']!='OPEN' or pr['isDraft'] or not pr['headRefName'].startswith('maintenance/agy-'):
+              print('not an eligible maintenance PR'); raise SystemExit(0)
+          if pr['headRepositoryOwner']['login']!=owner or pr['headRepository']['name']!=name:
+              print('untrusted fork PR; review request skipped'); raise SystemExit(0)
+          cp=subprocess.run(['gh','api',f'repos/{repo}/pulls/{number}/copilot-code-review','-X','POST'],capture_output=True,text=True)
+          # 409 means a review is already pending and is therefore not a controller failure.
+          if cp.returncode and '409' not in cp.stderr:
+              print(cp.stderr); raise SystemExit(cp.returncode)
+          print(cp.stdout or cp.stderr or 'Copilot review requested')
+          PY

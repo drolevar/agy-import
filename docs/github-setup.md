@@ -20,26 +20,27 @@ In `drolevar/agy-import` initially:
 - `MAINTENANCE_ENABLED=false`
 - `AUTO_RELEASE_ENABLED=false`
 
-Set them to `true` only after a successful manual dry run and review of the first live maintenance PR.
+Set them to `true` only after the bootstrap is merged, required cloud checks pass, and the rehearsal evidence has been reviewed.
 
-## Actions and protection prerequisites
+## Actions, Copilot, and protection prerequisites
 
-1. Allow GitHub Actions in both repositories. Permit the pinned actions used by workflows. No self-hosted runner is required.
-2. Enable Copilot code review for `agy-import`; require a new review for new pushes. Do not configure self-approval or ruleset bypass.
-3. Protect `main` in `agy-import` with squash merges and required checks including `maintenance-gate`, `helper / test` (or the exact displayed job names after the first run), and the existing client check when its path filter runs. Because `maintenance-gate` reruns the client tests itself, an adapter-only PR cannot pass merely through a skipped path-filtered workflow.
-4. Protect `.github/**`, `schema/**`, `examples/**`, `client/**`, instructions, and acceptance policy through CODEOWNERS or rulesets. Routine automation is not allowed to change those paths.
-5. Confirm billing/Copilot usage limits externally. The workflow bounds attempts to three per exact release fingerprint; GitHub Actions variables cannot enforce a hard provider-side credit cap.
+1. Allow GitHub Actions in both repositories and permit the pinned actions used by workflows. No self-hosted runner is required.
+2. Enable Copilot code review for `agy-import`, including approval-capable reviews if automatic merge is desired. The exact reviewer identity used by the merge guard is `copilot-pull-request-reviewer[bot]`. Require fresh review after new pushes and configure any path-based approval rules consistently with the maintenance allowlist.
+3. Protect `main` with squash merges and require at least the stable checks `maintenance-gate` and `test` (the helper workflow job). The existing client workflow may remain path-filtered because `maintenance-gate` independently runs client tests.
+4. Protect `.github/**`, `scripts/**`, `schema/**`, `examples/**`, `client/**`, instructions, and acceptance policy through CODEOWNERS/rulesets. Routine automation is forbidden from changing those paths.
+5. Keep Actions permissions otherwise restrictive. The agent shell does not receive write credentials; writes are confined to safe-output/trusted orchestration jobs.
+6. Confirm Copilot billing externally. In addition, the compiled maintenance workflow enforces `max-ai-credits: 250` per run and `max-daily-ai-credits: 500`; changing those values is a trusted workflow change.
 
 ## Activation sequence
 
-1. Merge the git-mirrors scheduler PR and the agy-import bootstrap PR.
+1. Merge the git-mirrors scheduler PR and the agy-import bootstrap PR after review.
 2. Create the secrets and variables above with both switches false.
-3. Run `check-agy-release.yml` manually with `dry_run=true`; inspect output. It must not create PRs, issues, tags, releases, or dispatches.
-4. Enable Copilot review and branch protection.
-5. Set `MAINTENANCE_ENABLED=true` only when live maintenance PRs are acceptable. (The current detector is intentionally conservative; treat this as the operator switch for the dispatch path.)
-6. Review the first maintenance PR and cloud evidence manually. Merge it only if the exact native certification passes.
-7. Set `AUTO_RELEASE_ENABLED=true` only when publication is acceptable. The next merge containing a changed `release/intent.json` can publish `helper/vX.Y.Z` for the exact pushed SHA.
+3. Run `check-agy-release.yml` manually with `dry_run=true`. It must perform zero writes: no state branch creation, dispatch, PR, issue, tag, release, or asset mutation.
+4. Confirm `maintenance-state` does not need to be created manually; the first live detector run creates and updates it using `GH_AW_GITHUB_TOKEN` only after maintenance is enabled.
+5. Enable branch protection and Copilot review.
+6. Set `MAINTENANCE_ENABLED=true` only when live maintenance PRs are acceptable. Verify one controlled live run end-to-end.
+7. Set `AUTO_RELEASE_ENABLED=true` only when publication is acceptable. A merge with `publish=true` intent can then publish the exact validated commit. Use manual `release.yml` dispatch with the original commit SHA to recover an unfinished release.
 
 ## Rollback
 
-Set either variable to false. Published tags/releases are immutable release history and must not be moved or overwritten; publish a corrective patch version instead.
+Set either variable to false. Because the publication job is job-level gated, a false/unset `AUTO_RELEASE_ENABLED` performs zero tag/release/asset writes. Published tags/releases are immutable history; publish a corrective patch version rather than moving or overwriting them.
