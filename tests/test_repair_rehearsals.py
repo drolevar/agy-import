@@ -79,8 +79,6 @@ class RepairRehearsal(unittest.TestCase):
         self.assertEqual(state['attempted'][FP]['count'],3)
         self.assertEqual(state['tasks'][FP]['active_repair']['head_sha'],HEAD)
 
-if __name__=='__main__': unittest.main()
-
 class TrustedControllerConfigurationTest(unittest.TestCase):
     def test_repair_controller_uses_trusted_main_and_agent_has_activation_guard(self):
         root=Path(__file__).parents[1]
@@ -92,3 +90,5 @@ class TrustedControllerConfigurationTest(unittest.TestCase):
         source=(root/'.github/workflows/agy-maintenance.md').read_text()
         for token in ('${{ inputs.repair_pr }}','${{ inputs.repair_reason }}','${{ inputs.repair_head }}'):
             self.assertIn(token,source)
+
+if __name__=='__main__': unittest.main()
