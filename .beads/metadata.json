@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "agy_import",
+  "project_id": "01a71ba0-e5de-4bda-80be-79a685115750"
+}
