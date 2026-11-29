@@ -52,7 +52,23 @@ safe-outputs:
   github-token: ${{ secrets.GH_AW_GITHUB_TOKEN }}
   create-pull-request:
     branch-prefix: maintenance/agy-
+    title-prefix: "[agy-maintenance] "
     draft: false
+    allowed-files:
+      - "cmd/agy-import/**"
+      - "internal/antigravity/**"
+      - "internal/protocol/**"
+      - "compatibility/**"
+      - "testdata/**"
+      - "go.mod"
+      - "go.sum"
+      - "release/intent.json"
+      - "docs/release-notes/**"
+  push-to-pull-request-branch:
+    target: "*"
+    required-title-prefix: "[agy-maintenance] "
+    max: 1
+    fallback-as-pull-request: false
     allowed-files:
       - "cmd/agy-import/**"
       - "internal/antigravity/**"
@@ -79,4 +95,4 @@ Required behavior:
 5. Obey the create-pull-request allowed-files list exactly. If you cannot produce evidence or need a forbidden path, do not force output; use the configured issue output once with the precise blocker and evidence.
 6. Do not merge, publish releases, alter tags, alter workflows, or use credentials directly. Pull-request mutation is only through the configured safe output.
 
-Before creating the PR, include in its body the exact marker line `agy-maintenance-fingerprint:${{ inputs.fingerprint }}`, exact release identity, archive/effective binary digests, commands run, native evidence, what was not run, and why attempt count/retry behavior remains bounded. If `repair_pr` is nonempty, update that exact existing PR/branch rather than creating a duplicate; preserve that marker line. Read its current Copilot review findings, failing checks, and trusted logs before editing. Address only current-head actionable findings and preserve prior valid evidence. The total implementation plus repair attempts is bounded by the durable counter.
+Before creating the PR, include in its body the exact marker line `agy-maintenance-fingerprint:${{ inputs.fingerprint }}`, exact release identity, archive/effective binary digests, commands run, native evidence, what was not run, and why attempt count/retry behavior remains bounded. If `repair_pr` is nonempty, fetch and check out that exact PR head branch, commit repairs there, and use `push_to_pull_request_branch` for that PR rather than creating a duplicate; preserve that marker line. Read its current Copilot review findings, failing checks, and trusted logs before editing. Address only current-head actionable findings and preserve prior valid evidence. The total implementation plus repair attempts is bounded by the durable counter.
