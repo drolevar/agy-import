@@ -23,7 +23,7 @@ func main() {
 	case "import":
 		os.Exit(runImport(os.Args[2:]))
 	case "capabilities":
-		writeJSON(os.Stdout, map[string]any{"protocol": protocol.Name, "protocol_version": protocol.Version, "helper_version": helperVersion, "capabilities": []string{"import", "dry-run"}, "certified_targets": []map[string]string{}, "candidate_targets": []map[string]string{{"agy_version": antigravity.TargetVersion, "os": "linux", "arch": "amd64", "effective_binary_sha256": antigravity.TargetLinuxX64SHA256, "status": "observed-candidate"}}})
+		writeJSON(os.Stdout, map[string]any{"protocol": protocol.Name, "protocol_version": protocol.Version, "helper_version": helperVersion, "capabilities": []string{"import", "dry-run"}, "certified_targets": []map[string]string{{"agy_version": antigravity.TargetVersion, "os": "linux", "arch": "amd64", "effective_binary_sha256": antigravity.TargetLinuxX64SHA256, "evidence": "controlled-provider-cloud"}}, "candidate_targets": []map[string]string{}})
 		os.Exit(0)
 	case "doctor":
 		if err := antigravity.ValidateTarget(""); err != nil {

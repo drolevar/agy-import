@@ -28,11 +28,11 @@ This repository implements a cloud-only maintenance path for exact AGY CLI build
 - requires exact ordered imported user/assistant/follow-up markers in controlled continuation requests;
 - requires deterministic reply persistence in the original conversation, reopening in a new process, fresh showagent discovery, unrelated preservation, and stable exact retry after continuation.
 
-A local run on 2026-11-29 passed all these checks for AGY 1.5.20 linux-x64; see `docs/evidence/native-certification-local-2026-11-29.json`. It is real native execution against a synthetic localhost provider. It is not cloud CI evidence and not proof of Google-hosted provider behavior. The cloud `helper` workflow must still pass before certification is promoted in `compatibility/certified-builds.json`.
+A local run on 2026-11-29 passed all these checks for AGY 1.5.20 linux-x64; see `docs/evidence/native-certification-local-2026-11-29.json`. It is real native execution against a synthetic localhost provider. It is not cloud CI evidence and not proof of Google-hosted provider behavior. The cloud `helper` workflow passed in run `46279407421` before promotion in `compatibility/certified-builds.json`.
 
 ## Candidate and certified state
 
-`compatibility/candidates.json` describes exact observed candidate archive/binary digests. `compatibility/certified-builds.json` starts empty in the bootstrap. A candidate may be promoted only by a maintenance PR whose exact cloud/native evidence passes. Helper `capabilities` similarly exposes candidates separately from certified targets; cross-compilation or a digest match alone is not certification.
+`compatibility/candidates.json` describes exact observed candidate archive/binary digests. `compatibility/certified-builds.json` is empty until evidence exists. AGY 1.5.20 linux-x64 was promoted only after controlled-provider cloud evidence passed in run `46279407421`; future candidates may be promoted only by a maintenance PR whose exact cloud/native evidence passes. Helper `capabilities` similarly exposes candidates separately from certified targets; cross-compilation or a digest match alone is not certification.
 
 ## Failure and recovery states
 
