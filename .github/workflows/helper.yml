@@ -50,6 +50,10 @@ jobs:
               git show origin/main:scripts/native_certification.py > "$RUNNER_TEMP/native_certification.py"
               harness="$RUNNER_TEMP/native_certification.py"
             fi
+            if git cat-file -e origin/main:scripts/validate_compatibility_evidence.py 2>/dev/null; then
+              git show origin/main:scripts/validate_compatibility_evidence.py > "$RUNNER_TEMP/validate_compatibility_evidence.py"
+              validator="$RUNNER_TEMP/validate_compatibility_evidence.py"
+            fi
           fi
           while IFS= read -r candidate; do
             count=$((count+1))
