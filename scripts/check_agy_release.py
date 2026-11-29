@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic upstream-release detector with durable state on maintenance-state branch."""
-import argparse, base64, hashlib, json, os, subprocess, sys, tempfile, urllib.request
+import argparse, base64, hashlib, json, os, subprocess, sys, tempfile, urllib.request, uuid
 from pathlib import Path
 
 STATE_PATH='.github/maintenance/state.json'
@@ -52,6 +52,41 @@ def save_remote(repo,state,blob_sha,message):
     args=['api',f'repos/{repo}/contents/{STATE_PATH}','-X','PUT','-f',f'message={message}','-f',f'content={base64.b64encode(raw.encode()).decode()}','-f','branch=maintenance-state']
     if blob_sha: args += ['-f',f'sha={blob_sha}']
     gh(args,input_data=None)
+
+def find_reservation_run(repo,reservation_id,limit=10):
+    cp=gh(['run','list','--repo',repo,'--workflow','agy-maintenance.lock.yml','--event','workflow_dispatch','--limit',str(limit),'--json','databaseId,status,conclusion,url,createdAt'],check=False)
+    if cp.returncode: return None
+    try: runs=json.loads(cp.stdout or '[]')
+    except Exception: return None
+    for run in runs:
+        log=gh(['run','view',str(run.get('databaseId')),'--repo',repo,'--log'],check=False)
+        if reservation_id in ((log.stdout or '')+(log.stderr or '')):
+            return run
+    return None
+
+def reconcile_dispatch_result(repo,fingerprint,reservation_id,cp):
+    """After a nonzero/uncertain dispatch call, check for a real matching run before terminalizing."""
+    state,blob=remote_state(repo)
+    task=state.get('tasks',{}).get(fingerprint)
+    if not task or task.get('reservation_id')!=reservation_id:
+        return state,blob,False
+    runinfo=find_reservation_run(repo,reservation_id)
+    if runinfo:
+        task['run_id']=runinfo.get('databaseId')
+        task['run_url']=runinfo.get('url')
+        if runinfo.get('status') in {'queued','in_progress','waiting','requested'}:
+            task['status']='dispatched'
+        else:
+            task['status']='failed'
+            task['terminal_outcome']='agent_'+(runinfo.get('conclusion') or 'unknown')
+            task['terminal_run_id']=runinfo.get('databaseId')
+    else:
+        task['status']='dispatch_failed'
+        task['terminal_outcome']='dispatch_unconfirmed'
+        task['terminal_error']=(cp.stderr or cp.stdout or '')[-1000:]
+    state['tasks'][fingerprint]=task
+    save_remote(repo,state,blob,f'Reconcile dispatch outcome for {fingerprint}')
+    return state,blob,bool(runinfo and runinfo.get('status') in {'queued','in_progress','waiting','requested'})
 
 def open_pr_for_fingerprint(repo,fingerprint):
     cp=gh(['pr','list','--repo',repo,'--state','open','--json','number,title,body,headRefName','--limit','100'],check=False)
@@ -117,6 +152,8 @@ def main():
 
     attempts=state['attempted'].get(fingerprint,{}).get('count',0)
     task=state['tasks'].get(fingerprint,{})
+    if fingerprint in state.get('blocked',{}):
+        print(json.dumps({'action':'blocked','reason':state['blocked'][fingerprint].get('reason','previously blocked'),'fingerprint':fingerprint,'attempts':attempts})); return 2
     pr=open_pr_for_fingerprint(args.repository,fingerprint) if use_remote else None
     if pr:
         task.update({'pr_number':pr['number'],'status':'in_progress'})
@@ -137,10 +174,13 @@ def main():
     if args.dry_run: return 0
     if not use_remote: print('GH token is required for live dispatch/state persistence',file=sys.stderr); return 1
     # Reserve the retry before dispatching so crashes cannot restart an exhausted paid loop.
+    reservation_id=f"initial-{fingerprint}-{attempts+1}-{uuid.uuid4().hex[:12]}"
     state['attempted'][fingerprint]={'count':attempts+1,'last_release':identity,'last_attempt':attempts+1}
-    state['tasks'][fingerprint]={'status':'reserved','attempt':attempts+1,'release':identity}
+    state['tasks'][fingerprint]={'status':'reserved','attempt':attempts+1,'release':identity,'reservation_id':reservation_id}
     save_remote(args.repository,state,blob_sha,f"Reserve AGY maintenance attempt {attempts+1}")
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',args.repository,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest={digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}"],check=False)
+    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',args.repository,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest={digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}",'-f',f"reservation_id={reservation_id}"],check=False)
     print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
+    if cp.returncode:
+        reconcile_dispatch_result(args.repository,fingerprint,reservation_id,cp)
     return cp.returncode
 if __name__=='__main__': sys.exit(main())

@@ -91,4 +91,20 @@ class TrustedControllerConfigurationTest(unittest.TestCase):
         for token in ('${{ inputs.repair_pr }}','${{ inputs.repair_reason }}','${{ inputs.repair_head }}'):
             self.assertIn(token,source)
 
+    def test_repair_dispatch_failure_clears_active_reservation(self):
+        def fake_gh(args,check=True):
+            pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':HEAD,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
+            if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['workflow','run']: return cp('dispatch failed',1)
+            raise AssertionError(args)
+        release={'tag':'1.5.20','asset_digest':'abc'}
+        state=copy.deepcopy(statestore.EMPTY); state['attempted'][FP]={'count':1}; state['tasks'][FP]={'status':'in_progress','release':release}
+        env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':'check-failure','TRIGGER_HEAD_SHA':HEAD,'TRIGGER_ID':'run-1'}
+        with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh),mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',side_effect=[(state,'blob'),(state,'blob2')]),mock.patch.object(statestore,'save_remote') as save:
+            code=maintenance_repair.main()
+        self.assertEqual(code,1)
+        final=save.call_args.args[1]['tasks'][FP]
+        self.assertNotIn('active_repair',final)
+        self.assertEqual(final['status'],'dispatch_failed')
+
 if __name__=='__main__': unittest.main()

@@ -25,7 +25,12 @@ class PublishReleaseTest(unittest.TestCase):
     def test_published_ancestor_is_noop(self):
         tmp,root=self.make_assets()
         release={'isDraft':False,'assets':[]}
-        with tmp, mock.patch.object(publish_release,'peeled_tag',return_value='a'*40), mock.patch.object(publish_release,'is_ancestor',return_value=True), mock.patch.object(publish_release,'gh_json',return_value=release):
+        def fake_run(cmd,check=True,mutation=False,dry_run=False):
+            if 'download' in cmd:
+                target=Path(cmd[cmd.index('--dir')+1])/'compatibility-manifest.json'
+                target.write_text(json.dumps({'helper_version':'0.1.1','commit_sha':'a'*40,'certified_agy_builds':[]}))
+            return type('CP',(),{'stdout':'','stderr':'','returncode':0})()
+        with tmp, mock.patch.object(publish_release,'peeled_tag',return_value='a'*40), mock.patch.object(publish_release,'is_ancestor',return_value=True), mock.patch.object(publish_release,'gh_json',return_value=release), mock.patch.object(publish_release,'run',side_effect=fake_run):
             self.assertEqual(publish_release.publish(self.args(root)),0)
 
     def test_draft_asset_conflict_refuses_overwrite(self):
@@ -92,4 +97,24 @@ class PublishDraftRecoveryTest(unittest.TestCase):
         (root/'compatibility-manifest.json').write_text(json.dumps({'helper_version':'0.1.1','commit_sha':'d'*40,'certified_agy_builds':[]}))
         with tmp, mock.patch.object(publish_release,'peeled_tag',return_value='c'*40), mock.patch.object(publish_release,'gh_json',return_value=None):
             with self.assertRaisesRegex(RuntimeError,'manifest'):
+                publish_release.publish(self.args(root))
+
+class PublishedAncestorManifestTest(unittest.TestCase):
+    def args(self,root):
+        return type('Args',(),{'repo':'drolevar/agy-import','tag':'helper/v0.1.1','commit':'b'*40,'assets_dir':str(root),'notes':'notes.md','title':'title','dry_run':False})()
+
+    def test_descendant_with_new_build_and_reused_version_is_rejected(self):
+        tmp=tempfile.TemporaryDirectory(); root=Path(tmp.name)
+        (root/'agy-import_0.1.1_linux_amd64.tar.gz').write_bytes(b'asset')
+        (root/'SHA256SUMS').write_text(__import__('hashlib').sha256(b'asset').hexdigest()+'  agy-import_0.1.1_linux_amd64.tar.gz\n')
+        new_build={'release_tag':'1.5.21','archive_sha256':'d'*64}
+        (root/'compatibility-manifest.json').write_text(json.dumps({'helper_version':'0.1.1','commit_sha':'b'*40,'certified_agy_builds':[new_build]}))
+        def fake_run(cmd,check=True,mutation=False,dry_run=False):
+            if 'download' in cmd:
+                target=Path(cmd[cmd.index('--dir')+1])/'compatibility-manifest.json'
+                target.write_text(json.dumps({'helper_version':'0.1.1','commit_sha':'a'*40,'certified_agy_builds':[]}))
+            return type('CP',(),{'stdout':'','stderr':'','returncode':0})()
+        release={'isDraft':False,'targetCommitish':'a'*40,'assets':[{'name':'compatibility-manifest.json'}]}
+        with tmp, mock.patch.object(publish_release,'peeled_tag',return_value='a'*40), mock.patch.object(publish_release,'is_ancestor',return_value=True), mock.patch.object(publish_release,'gh_json',return_value=release), mock.patch.object(publish_release,'run',side_effect=fake_run):
+            with self.assertRaisesRegex(RuntimeError,'version reuse'):
                 publish_release.publish(self.args(root))

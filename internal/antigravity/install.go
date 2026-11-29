@@ -173,7 +173,7 @@ func publishOrReconcile(store string, record journal, journalPath string, option
 	}
 
 	meta := importMetadata(options.Messages)
-	if err := ensureSummary(store, record.ConversationID, options, meta, workspaceURI); err != nil {
+	if err := ensureSummary(store, record.ConversationID, options, meta, workspaceURI, record.TrajectoryID); err != nil {
 		return failure("write_failed", err.Error(), "uncertain")
 	}
 	record.Phase = "summary_published"
@@ -882,7 +882,12 @@ func verifyJetboxSummary(store, conversationID, workspaceURI string) error {
 		if err != nil {
 			return err
 		}
+		hasNativeProjection := false
+		workspaceMatches := false
 		for _, valueField := range valueFields {
+			if valueField.number == 1 && valueField.wire == 2 && len(valueField.bytes) != 0 {
+				hasNativeProjection = true
+			}
 			if valueField.number != 9 || valueField.wire != 2 {
 				continue
 			}
@@ -892,19 +897,36 @@ func verifyJetboxSummary(store, conversationID, workspaceURI string) error {
 			}
 			for _, metadataField := range metadataFields {
 				if metadataField.number == 1 && metadataField.wire == 2 && string(metadataField.bytes) == workspaceURI {
-					return nil
+					workspaceMatches = true
 				}
 			}
 		}
-		return errors.New("Jetbox entry exists but does not contain the expected workspace metadata")
+		if workspaceMatches && hasNativeProjection {
+			return nil
+		}
+		return errors.New("Jetbox entry exists but does not contain the expected native workspace projection")
 	}
 	return errors.New("Jetbox entry is missing")
 }
 
 func updateJetboxSummaries(store, conversationID, workspaceURI string) error {
 	path := filepath.Join(store, "jetbox_summaries_proto.pb")
-	workspaceMetadata := concat(fieldText(1, workspaceURI), fieldText(3, ""))
-	value := fieldBytes(9, workspaceMetadata)
+	summaryDB, err := sql.Open("sqlite", filepath.Join(store, "conversation_summaries.db"))
+	if err != nil {
+		return err
+	}
+	var value []byte
+	err = summaryDB.QueryRow("select raw_summary from conversation_summaries where conversation_id=?", conversationID).Scan(&value)
+	closeErr := summaryDB.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if len(value) == 0 {
+		return errors.New("native summary projection is missing")
+	}
 	entry := concat(fieldText(1, conversationID), fieldBytes(2, value))
 	var fields []wireField
 	if data, err := os.ReadFile(path); err == nil {

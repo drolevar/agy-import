@@ -76,4 +76,23 @@ class DetectorRehearsal(unittest.TestCase):
         self.assertIn('active maintenance reservation exists',out)
         self.assertFalse(any('workflow' in str(call.args[0]) for call in gh.call_args_list))
 
+    def test_dispatch_failure_transitions_reservation_out_of_active(self):
+        fp=TAG+':'+DIGEST
+        state=copy.deepcopy(detector.EMPTY)
+        failing=type('CP',(),{'returncode':1,'stdout':'','stderr':'HTTP 422 invalid dispatch'})()
+        def fail_dispatch(args, input_data=None, check=True):
+            if args[:2]==['workflow','run']: return failing
+            return cp()
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td); (root/'compatibility').mkdir(); (root/'compatibility/certified-builds.json').write_text(json.dumps({'schema_version':1,'builds':[]}))
+            oldcwd=os.getcwd(); os.chdir(root)
+            try:
+                with mock.patch.object(sys,'argv',['check_agy_release.py','--repository','drolevar/agy-import']), mock.patch.dict(os.environ,{'GH_TOKEN':'token'}), mock.patch.object(detector.urllib.request,'urlopen',return_value=io.BytesIO(json.dumps([release_payload()]).encode())), mock.patch.object(detector,'ensure_state_branch'), mock.patch.object(detector,'remote_state',side_effect=[(state,'blob'),(state,'blob2')]), mock.patch.object(detector,'save_remote') as save2, mock.patch.object(detector,'open_pr_for_fingerprint',return_value=None), mock.patch.object(detector,'gh',side_effect=fail_dispatch), contextlib.redirect_stdout(io.StringIO()):
+                    code=detector.main()
+            finally: os.chdir(oldcwd)
+        self.assertEqual(code,1)
+        final=save2.call_args.args[1]
+        self.assertNotIn(final['tasks'][fp]['status'],{'reserved','dispatched','running'})
+        self.assertIn(final['tasks'][fp]['terminal_outcome'],{'dispatch_failed','dispatch_unconfirmed'})
+
 if __name__=='__main__': unittest.main()

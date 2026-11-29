@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Validate that certified compatibility claims are backed by exact candidate, helper, and evidence identity."""
-import argparse, hashlib, json, subprocess, sys
+import argparse, hashlib, json, re, subprocess, sys
 from pathlib import Path
 
 REQUIRED_CHECKS={'import_isolation','controlled_history_delivery','persistence','reopen','exact_retry','unrelated_preservation'}
@@ -43,6 +43,19 @@ def validate(args):
     helper_sha=sha256(args.helper)
     cand_keys={key(c) for c in candidates if isinstance(c,dict)}
     helper_keys={(str(t.get('agy_version')),t.get('os'),t.get('arch'),None,t.get('effective_binary_sha256')) for t in targets if isinstance(t,dict)}
+    requested=None
+    if args.fingerprint:
+        match=re.fullmatch(r'(.+):([0-9a-fA-F]{64})',args.fingerprint)
+        if not match:
+            errors.append(f'requested fingerprint {args.fingerprint} is malformed; expected <release-tag>:<archive-sha256>')
+        else:
+            requested=(match.group(1),match.group(2).lower())
+            candidate_match=any((c.get('release_tag') or c.get('version'))==requested[0] and c.get('archive_sha256')==requested[1] for c in candidates if isinstance(c,dict))
+            certified_match=any((c.get('release_tag') or c.get('version'))==requested[0] and c.get('archive_sha256')==requested[1] for c in certified if isinstance(c,dict))
+            if not candidate_match:
+                errors.append(f'requested fingerprint {args.fingerprint} is not present as an exact candidate target')
+            if not certified_match:
+                errors.append(f'requested fingerprint {args.fingerprint} is not present as a certified exact target')
     for record in certified:
         if not isinstance(record,dict): errors.append('certified record is malformed'); continue
         version=record.get('release_tag') or record.get('version')

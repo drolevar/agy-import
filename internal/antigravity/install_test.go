@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,6 +88,53 @@ func TestExactRetryAfterNativeContinuationPreservesLaterTurns(t *testing.T) {
 	}
 	if count != len(options.Messages)+1 {
 		t.Fatalf("native continuation was lost or duplicated: step count=%d", count)
+	}
+}
+
+func TestImportWritesNativeSummaryProjection(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "store")
+	result := installForTest(t, testImportOptions(store, "native-summary"))
+	if result.Status != "created" {
+		t.Fatalf("status=%s error=%s", result.Status, result.ErrorCode)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(store, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var raw []byte
+	var stepCount int
+	var preview string
+	if err := db.QueryRow("select raw_summary,step_count,preview from conversation_summaries where conversation_id=?", result.ConversationID).Scan(&raw, &stepCount, &preview); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) < 100 {
+		t.Fatalf("native raw summary is missing or degenerate: %d bytes", len(raw))
+	}
+	if stepCount != 2 || preview == "" {
+		t.Fatalf("summary columns were not populated: steps=%d preview=%q", stepCount, preview)
+	}
+	for _, needle := range []string{"first line", "file:///tmp/workspace", result.ConversationID, projectID} {
+		if !strings.Contains(string(raw), needle) {
+			t.Fatalf("raw summary does not contain %q: %x", needle, raw)
+		}
+	}
+}
+
+func TestImportWritesNativeJetboxProjection(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "store")
+	result := installForTest(t, testImportOptions(store, "native-jetbox"))
+	if result.Status != "created" {
+		t.Fatalf("status=%s error=%s", result.Status, result.ErrorCode)
+	}
+	data, err := os.ReadFile(filepath.Join(store, "jetbox_summaries_proto.pb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range []string{"first line", "file:///tmp/workspace", result.ConversationID, projectID} {
+		if !strings.Contains(string(data), needle) {
+			t.Fatalf("jetbox projection does not contain %q: %x", needle, data)
+		}
 	}
 }
 

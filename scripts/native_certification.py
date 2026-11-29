@@ -212,13 +212,15 @@ def main():
     current_seed_row=summary.execute('select conversation_id,title,step_count from conversation_summaries where conversation_id=?',(seed_json['conversation_id'],)).fetchone()
     summary.close()
     final_settings=json.loads((store/'settings.json').read_text())
-    unrelated={'settings_sentinel':final_settings.get('certificationSentinel')=='SHARED_SETTINGS_SENTINEL','project_files_unchanged':snapshot(work)==before,'seed_transcript_exact':Path(seed_json['transcript_path']).read_bytes()==seed_transcript,'seed_database_exact':Path(seed_json['database_path']).read_bytes()==seed_db,'seed_summary_row_exact_after_native':current_seed_row==seed_summary_row,'jetbox_sentinel_after_native':sentinel in jetbox.read_bytes()}
+    jetbox_final=jetbox.read_bytes()
+    workspace_uri='file://'+str(work)
+    unrelated={'settings_sentinel':final_settings.get('certificationSentinel')=='SHARED_SETTINGS_SENTINEL','project_files_unchanged':snapshot(work)==before,'seed_transcript_exact':Path(seed_json['transcript_path']).read_bytes()==seed_transcript,'seed_database_exact':Path(seed_json['database_path']).read_bytes()==seed_db,'seed_summary_row_exact_after_native':current_seed_row==seed_summary_row,'jetbox_fabricated_unknown_sentinel_after_native':sentinel in jetbox_final,'jetbox_native_projection_after_native':seed_json['conversation_id'].encode() in jetbox_final and workspace_uri.encode() in jetbox_final}
     if showagent and 'row' in evidence.get('discovery',{}):
         rows=json.loads(disc.stdout)
         unrelated['seed_discovered']=any(r.get('id')==seed_json['conversation_id'] and r.get('provider')=='antigravity' for r in rows)
     evidence['unrelated_preservation']=unrelated
     server.shutdown(); server.server_close(); proxy.shutdown(); proxy.server_close()
-    required_unrelated=['settings_sentinel','project_files_unchanged','seed_transcript_exact','seed_database_exact']
+    required_unrelated=['settings_sentinel','project_files_unchanged','seed_transcript_exact','seed_database_exact','seed_summary_row_exact_after_native','jetbox_native_projection_after_native']
     if showagent and 'seed_discovered' in evidence['unrelated_preservation']: required_unrelated.append('seed_discovered')
     if not all(evidence['unrelated_preservation'][k] for k in required_unrelated): fail('unrelated store/project data was not preserved',evidence)
     evidence['checks']={'import_isolation':'passed','controlled_history_delivery':'passed','persistence':'passed','reopen':'passed','discovery':'passed' if showagent else 'not_run','exact_retry':'passed','unrelated_preservation':'passed'}

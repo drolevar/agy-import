@@ -66,12 +66,26 @@ def expected_assets(asset_dir, commit, tag):
     return assets
 
 
-def record_publication_state(args, publication_commit=None):
+def manifest_targetset(manifest):
+    targets=[]
+    for build in manifest.get('certified_agy_builds',[]):
+        targets.append((build.get('release_tag') or build.get('version'),build.get('archive_sha256'),build.get('os'),build.get('arch'),build.get('effective_binary_sha256')))
+    return sorted(targets)
+
+def attached_release_manifest(args):
+    with tempfile.TemporaryDirectory() as tmp:
+        cp=run(['gh','release','download',args.tag,'--repo',args.repo,'--pattern','compatibility-manifest.json','--dir',tmp,'--clobber'],check=True,dry_run=False)
+        path=Path(tmp)/'compatibility-manifest.json'
+        if not path.exists(): raise RuntimeError('published release does not contain compatibility-manifest.json')
+        return json.loads(path.read_text())
+
+def record_publication_state(args, publication_commit=None, manifest=None):
     if args.dry_run or os.environ.get('RECORD_MAINTENANCE_STATE')!='true':
         return
     import check_agy_release as statestore
-    manifest_path=Path(args.assets_dir)/'compatibility-manifest.json'
-    manifest=json.loads(manifest_path.read_text())
+    if manifest is None:
+        manifest_path=Path(args.assets_dir)/'compatibility-manifest.json'
+        manifest=json.loads(manifest_path.read_text())
     statestore.ensure_state_branch(args.repo)
     state,blob=statestore.remote_state(args.repo)
     for build in manifest.get('certified_agy_builds',[]):
@@ -91,7 +105,11 @@ def publish(args):
     release=gh_json(['release','view',args.tag,'--repo',args.repo,'--json','tagName,isDraft,targetCommitish,assets'],missing_ok=True)
     if release and not release.get('isDraft'):
         if tagsha==commit or (tagsha and is_ancestor(tagsha,commit)):
-            record_publication_state(args,tagsha)
+            attached=attached_release_manifest(args)
+            local=json.loads((Path(args.assets_dir)/'compatibility-manifest.json').read_text())
+            if manifest_targetset(attached)!=manifest_targetset(local):
+                raise RuntimeError(f'helper version reuse conflict: published release {args.tag} at {tagsha} contains different certified AGY targets; increment the helper version instead of treating this as a no-op')
+            record_publication_state(args,tagsha,attached)
             print(json.dumps({'status':'already_published','tag':args.tag,'target':tagsha}))
             return 0
         raise RuntimeError(f'published release {args.tag} has conflicting target {tagsha}')

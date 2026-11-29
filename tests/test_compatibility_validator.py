@@ -27,8 +27,10 @@ class CompatibilityValidatorTest(unittest.TestCase):
             write_json(evidence/'agy-1.5.20.json',{'status':'passed','evidence':{'agy_sha256':'b'*64,'helper_sha256':helper_sha,'platform':'linux/amd64','checks':{'import_isolation':'passed','controlled_history_delivery':'passed','persistence':'passed','reopen':'passed','discovery':'passed','exact_retry':'passed','unrelated_preservation':'passed'}}})
         return tmp,root,comp,evidence,helper
 
-    def run_validator(self,root,comp,evidence,helper):
-        return subprocess.run(['python3',str(VALIDATOR),'--compatibility',str(comp),'--evidence-dir',str(evidence),'--helper',str(helper)],capture_output=True,text=True,cwd=root)
+    def run_validator(self,root,comp,evidence,helper,fingerprint=None):
+        cmd=['python3',str(VALIDATOR),'--compatibility',str(comp),'--evidence-dir',str(evidence),'--helper',str(helper)]
+        if fingerprint is not None: cmd += ['--fingerprint',fingerprint]
+        return subprocess.run(cmd,capture_output=True,text=True,cwd=root)
 
     def test_rejects_certified_record_without_candidate_helper_and_evidence(self):
         tmp,root,comp,evidence,helper=self.fixture(certified_extra=True,omit_candidate=True,wrong_helper=True,omit_evidence=True)
@@ -41,5 +43,26 @@ class CompatibilityValidatorTest(unittest.TestCase):
         with tmp: cp=self.run_validator(root,comp,evidence,helper)
         self.assertEqual(cp.returncode,0,cp.stdout+cp.stderr)
         self.assertIn('compatibility evidence consistent',cp.stdout)
+
+    def test_rejects_mismatched_requested_fingerprint(self):
+        tmp,root,comp,evidence,helper=self.fixture()
+        with tmp: cp=self.run_validator(root,comp,evidence,helper,'1.5.21:'+DIGEST)
+        self.assertNotEqual(cp.returncode,0)
+        self.assertIn('requested fingerprint',cp.stdout+cp.stderr)
+
+    def test_rejects_malformed_requested_fingerprint(self):
+        tmp,root,comp,evidence,helper=self.fixture()
+        with tmp: cp=self.run_validator(root,comp,evidence,helper,'not-a-fingerprint')
+        self.assertNotEqual(cp.returncode,0)
+        self.assertIn('malformed',cp.stdout+cp.stderr)
+
+    def test_accepts_matching_requested_fingerprint(self):
+        tmp,root,comp,evidence,helper=self.fixture()
+        with tmp: cp=self.run_validator(root,comp,evidence,helper,'1.5.20:'+DIGEST)
+        self.assertEqual(cp.returncode,0,cp.stdout+cp.stderr)
+
+    def test_maintenance_helper_workflow_requires_fingerprint_marker(self):
+        workflow=(ROOT/'.github/workflows/helper.yml').read_text()
+        self.assertIn('maintenance PR is missing required agy-maintenance-fingerprint',workflow)
 
 if __name__=='__main__': unittest.main()

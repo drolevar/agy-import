@@ -78,6 +78,10 @@ jobs:
           done < <(jq -c '.candidates[]' compatibility/candidates.json)
           test "$count" -gt 0
           fingerprint="$(printf '%s' "$PR_BODY" | sed -n 's/.*agy-maintenance-fingerprint:\([^[:space:]]*\).*/\1/p' | head -1)"
+          if [[ "${GITHUB_HEAD_REF:-}" == maintenance/agy-* ]] && [ -z "$fingerprint" ]; then
+            echo 'maintenance PR is missing required agy-maintenance-fingerprint marker' >&2
+            exit 1
+          fi
           if [ -n "$fingerprint" ]; then
             python3 "$validator" --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import" --fingerprint "$fingerprint"
           else

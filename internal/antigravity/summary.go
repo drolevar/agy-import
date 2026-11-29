@@ -17,7 +17,7 @@ CREATE INDEX IF NOT EXISTS idx_conversation_summaries_group_id ON conversation_s
 CREATE INDEX IF NOT EXISTS idx_conversation_summaries_parent_conversation_id ON conversation_summaries(parent_conversation_id);
 PRAGMA user_version=3;`
 
-func ensureSummary(store, conversationID string, options ImportOptions, meta BuildMetadata, workspaceURI string) error {
+func ensureSummary(store, conversationID string, options ImportOptions, meta BuildMetadata, workspaceURI, trajectoryID string) error {
 	path := filepath.Join(store, "conversation_summaries.db")
 	info, statErr := os.Stat(path)
 	existingInitialized := statErr == nil && info.Mode().IsRegular() && info.Size() > 0
@@ -51,16 +51,35 @@ func ensureSummary(store, conversationID string, options ImportOptions, meta Bui
 	if count != 0 {
 		return verifySummary(store, conversationID, options)
 	}
-	title := options.Title
-	if title == "" {
-		title = previewText(meta.FirstUserText, 96)
-	}
+	// Native AGY summaries derive their display label from the preview and keep
+	// the relational title empty. A nonempty helper-only title is rewritten by
+	// AGY's reconciliation, so do not introduce metadata AGY cannot represent in
+	// the native protobuf projection.
+	title := ""
+	_ = options.Title
 	preview := previewText(meta.FirstUserText, 200)
 	workspaceJSON, _ := json.Marshal([]string{workspaceURI})
 	now := time.Now().UTC()
 	nowText := now.Format("2006-01-02 15:04:05.999999999-07:00")
+	// AGY reconciles rows whose native protobuf disagrees with the conversation DB
+	// into a zero-valued workspace-only summary. Reuse the exact tracked-workspace
+	// bytes already published in trajectory_metadata_blob and the exact trajectory ID.
+	convDB, convErr := sql.Open("sqlite", filepath.Join(store, "conversations", conversationID+".db"))
+	if convErr != nil {
+		return convErr
+	}
+	var trackedWorkspace []byte
+	convErr = convDB.QueryRow("select data from trajectory_metadata_blob where id='main'").Scan(&trackedWorkspace)
+	closeErr := convDB.Close()
+	if convErr != nil {
+		return convErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	rawSummary := rawSummaryProto(preview, meta.StepCount, now, now, now, trajectoryID, workspaceURI, trackedWorkspace, meta.LastUserIndex)
 	_, err = db.Exec(`INSERT INTO conversation_summaries(conversation_id,title,preview,step_count,last_modified_time,workspace_uris,status,source,project_id,agent_name,parent_conversation_id,nesting_depth,battle_id,winning_conversation_id,not_fully_idle,killed,last_user_input_time,last_user_input_step_index,app_data_dir,raw_summary,group_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		conversationID, title, preview, meta.StepCount, nowText, string(workspaceJSON), "CASCADE_RUN_STATUS_IDLE", "", projectID, "", "", 0, "", "", 0, 0, nowText, meta.LastUserIndex, "antigravity-cli", nil, "")
+		conversationID, title, preview, meta.StepCount, nowText, string(workspaceJSON), "CASCADE_RUN_STATUS_IDLE", "", projectID, "", "", 0, "", "", 0, 0, nowText, meta.LastUserIndex, "antigravity-cli", rawSummary, "")
 	if err != nil {
 		return err
 	}
@@ -68,6 +87,9 @@ func ensureSummary(store, conversationID string, options ImportOptions, meta Bui
 }
 
 func previewText(text string, limit int) string {
+	if line, _, ok := strings.Cut(text, "\n"); ok {
+		text = line
+	}
 	text = strings.Join(strings.Fields(text), " ")
 	if len(text) <= limit {
 		return text

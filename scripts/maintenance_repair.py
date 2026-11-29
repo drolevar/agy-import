@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bounded same-task repair dispatcher for automated maintenance PRs."""
-import json, os, re, sys
+import json, os, re, sys, uuid
 import check_agy_release as statestore
 
 MAX_ATTEMPTS=3
@@ -28,6 +28,9 @@ def main():
     state,blob=statestore.remote_state(repo)
     task=state['tasks'].get(fingerprint)
     if not task or 'release' not in task: return failclosed('fingerprint is not reserved in durable state')
+    if fingerprint in state.get('blocked',{}):
+        print(json.dumps({'dispatch':False,'blocked':True,'reason':state['blocked'][fingerprint].get('reason','previously blocked')}))
+        return 2
     head=pr.get('headRefOid')
     trigger_head=os.environ.get('TRIGGER_HEAD_SHA') or head
     trigger_id=os.environ.get('TRIGGER_ID') or reason
@@ -55,11 +58,28 @@ def main():
         print(json.dumps({'dispatch':False,'blocked':True,'issue':issue,'attempts':attempts}))
         return 2
     release=task['release']; attempt=attempts+1
+    reservation_id=f"repair-{fingerprint}-{attempt}-{uuid.uuid4().hex[:12]}"
     state['attempted'][fingerprint]={'count':attempt,'last_release':release,'last_attempt':attempt}
-    task.update({'status':'repair_reserved','attempt':attempt,'pr_number':int(number),'last_reason':reason,'active_repair':{'head_sha':head,'attempt':attempt,'status':'reserved','triggers':[reason+':'+trigger_id]}})
+    task.update({'status':'repair_reserved','attempt':attempt,'pr_number':int(number),'last_reason':reason,'active_repair':{'head_sha':head,'attempt':attempt,'status':'reserved','triggers':[reason+':'+trigger_id],'reservation_id':reservation_id},'reservation_id':reservation_id})
     state['tasks'][fingerprint]=task
     statestore.save_remote(repo,state,blob,f'Reserve maintenance repair attempt {attempt}')
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest={release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}','-f',f'repair_head={head}'],check=False)
+    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest={release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}','-f',f'repair_head={head}','-f',f'reservation_id={reservation_id}'],check=False)
     print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
+    if cp.returncode:
+        fresh,fresh_blob=statestore.remote_state(repo)
+        fresh_task=fresh.get('tasks',{}).get(fingerprint)
+        if fresh_task and fresh_task.get('reservation_id')==reservation_id:
+            runinfo=statestore.find_reservation_run(repo,reservation_id)
+            if runinfo and runinfo.get('status') in {'queued','in_progress','waiting','requested'}:
+                fresh_task['status']='dispatched'
+                fresh_task['run_id']=runinfo.get('databaseId')
+                active=fresh_task.get('active_repair')
+                if active: active['run_id']=runinfo.get('databaseId'); active['status']='dispatched'
+            else:
+                fresh_task['status']='dispatch_failed'
+                fresh_task['terminal_outcome']='dispatch_unconfirmed'
+                fresh_task.pop('active_repair',None)
+            fresh['tasks'][fingerprint]=fresh_task
+            statestore.save_remote(repo,fresh,fresh_blob,f'Reconcile repair dispatch outcome for {fingerprint}')
     return cp.returncode
 if __name__=='__main__': sys.exit(main())
