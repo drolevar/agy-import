@@ -103,6 +103,7 @@ jobs:
       - name: Publish retry-safe release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RECORD_MAINTENANCE_STATE: 'true'
         run: |
           version="${{ needs.intent.outputs.version }}"
           python3 scripts/publish_release.py \

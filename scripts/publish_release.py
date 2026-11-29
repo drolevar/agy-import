@@ -46,6 +46,23 @@ def expected_assets(asset_dir):
     if not assets: raise RuntimeError('no release assets were built')
     return assets
 
+
+def record_publication_state(args):
+    if args.dry_run or os.environ.get('RECORD_MAINTENANCE_STATE')!='true':
+        return
+    import check_agy_release as statestore
+    manifest_path=Path(args.assets_dir)/'compatibility-manifest.json'
+    manifest=json.loads(manifest_path.read_text())
+    statestore.ensure_state_branch(args.repo)
+    state,blob=statestore.remote_state(args.repo)
+    for build in manifest.get('certified_agy_builds',[]):
+        version=build.get('release_tag') or build.get('version')
+        digest=build.get('archive_sha256')
+        if not version or not digest: continue
+        fingerprint=f'{version}:{digest}'
+        state['published'][fingerprint]={'helper_version':manifest.get('helper_version'),'helper_tag':args.tag,'commit_sha':args.commit,'agy_build':build}
+    statestore.save_remote(args.repo,state,blob,f'Record publication {args.tag}')
+
 def publish(args):
     commit=args.commit
     tagsha=peeled_tag(args.repo,args.tag)
@@ -54,6 +71,7 @@ def publish(args):
     release=gh_json(['release','view',args.tag,'--repo',args.repo,'--json','tagName,isDraft,targetCommitish,assets'],missing_ok=True)
     if release and not release.get('isDraft'):
         if tagsha==commit or (tagsha and is_ancestor(tagsha,commit)):
+            record_publication_state(args)
             print(json.dumps({'status':'already_published','tag':args.tag,'target':tagsha}))
             return 0
         raise RuntimeError(f'published release {args.tag} has conflicting target {tagsha}')
@@ -84,6 +102,7 @@ def publish(args):
         if missing: raise RuntimeError('draft release is incomplete after upload; missing '+','.join(missing))
     cp=run(['gh','release','edit',args.tag,'--repo',args.repo,'--draft=false'],check=True,mutation=True,dry_run=args.dry_run)
     print(cp.stdout,end='')
+    record_publication_state(args)
     print(json.dumps({'status':'published' if not args.dry_run else 'dry_run_complete','tag':args.tag,'target':commit,'assets':[a.name for a in assets]}))
     return 0
 

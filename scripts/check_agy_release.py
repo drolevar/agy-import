@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic upstream-release detector with durable state on maintenance-state branch."""
-import argparse, base64, json, os, subprocess, sys, tempfile, urllib.request
+import argparse, base64, hashlib, json, os, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 
 STATE_PATH='.github/maintenance/state.json'
@@ -79,6 +79,16 @@ def main():
     asset=next((a for a in stable['assets'] if a['name']=='agy_cli_linux_x64.tar.gz'),None)
     if not asset: print('latest stable release lacks linux x64 asset'); return 1
     digest=asset.get('digest','').removeprefix('sha256:')
+    if not digest:
+        digest_hash=hashlib.sha256()
+        with urllib.request.urlopen(urllib.request.Request(asset['browser_download_url'],headers={'User-Agent':'agy-import-maintenance'}),timeout=120) as response:
+            while True:
+                chunk=response.read(1<<20)
+                if not chunk: break
+                digest_hash.update(chunk)
+        digest=digest_hash.hexdigest()
+    if not digest:
+        print('latest stable release asset has no usable digest'); return 1
     identity={'tag':stable['tag_name'],'version':stable['tag_name'].lstrip('v'),'asset_name':asset['name'],'asset_digest':digest,'asset_url':asset['browser_download_url'],'published_at':stable['published_at']}
     fingerprint=identity['tag']+':'+identity['asset_digest']
     token=os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
@@ -123,7 +133,7 @@ def main():
     state['attempted'][fingerprint]={'count':attempts+1,'last_release':identity,'last_attempt':attempts+1}
     state['tasks'][fingerprint]={'status':'reserved','attempt':attempts+1,'release':identity}
     save_remote(args.repository,state,blob_sha,f"Reserve AGY maintenance attempt {attempts+1}")
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',args.repository,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest=sha256:{digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}"],check=False)
+    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',args.repository,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest={digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}"],check=False)
     print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
     return cp.returncode
 if __name__=='__main__': sys.exit(main())

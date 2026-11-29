@@ -41,7 +41,7 @@ def main():
     task.update({'status':'repair_reserved','attempt':attempt,'pr_number':int(number),'last_reason':reason})
     state['tasks'][fingerprint]=task
     statestore.save_remote(repo,state,blob,f'Reserve maintenance repair attempt {attempt}')
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest=sha256:{release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}'],check=False)
+    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest={release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}'],check=False)
     print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
     return cp.returncode
 if __name__=='__main__': sys.exit(main())
