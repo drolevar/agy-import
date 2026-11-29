@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   request:
+    if: vars.MAINTENANCE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -19,6 +20,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then echo 'GH_AW_GITHUB_TOKEN is not configured; review request skipped'; exit 0; fi
           python3 - <<'PY'
           import json, os, subprocess
           repo=os.environ['GH_REPO']; number=os.environ['PR_NUMBER']
