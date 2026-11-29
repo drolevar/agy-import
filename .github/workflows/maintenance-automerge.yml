@@ -1,0 +1,50 @@
+name: maintenance-automerge
+
+on:
+  workflow_run:
+    workflows: ["maintenance-gate", "Helper and native certification"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: maintenance-automerge-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  enable:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Enable guarded squash auto-merge for trusted maintenance PRs
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+          RUN_JSON: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          prs=json.loads(os.environ.get('RUN_JSON') or '[]')
+          if not prs: print('workflow run is not associated with a PR'); sys.exit(0)
+          number=str(prs[0]['number'])
+          def gh(*args, check=True):
+              cp=subprocess.run(['gh',*args],capture_output=True,text=True)
+              if check and cp.returncode: print(cp.stderr,file=sys.stderr); sys.exit(cp.returncode)
+              return cp
+          pr=json.loads(gh('pr','view',number,'--json','number,headRefName,headRepositoryOwner,mergeStateStatus,reviews,statusCheckRollup').stdout)
+          if pr['headRepositoryOwner']['login']!='drolevar' or not pr['headRefName'].startswith('maintenance/agy-'):
+              print('not a trusted same-owner maintenance branch'); sys.exit(0)
+          reviews=pr.get('reviews',[])
+          if any(r.get('state')=='CHANGES_REQUESTED' for r in reviews):
+              print('unresolved requested changes; auto-merge blocked'); sys.exit(0)
+          approvals=[r for r in reviews if r.get('state')=='APPROVED' and 'copilot' in r.get('author',{}).get('login','').lower()]
+          checks=pr.get('statusCheckRollup',[])
+          failed=[c for c in checks if c.get('conclusion') in ('FAILURE','CANCELLED','TIMED_OUT','ACTION_REQUIRED')]
+          pending=[c for c in checks if c.get('status') in ('IN_PROGRESS','QUEUED','PENDING','WAITING')]
+          if failed or pending or not approvals:
+              print(json.dumps({'failed':len(failed),'pending':len(pending),'copilot_approvals':len(approvals),'blocked':True})); sys.exit(0)
+          cp=gh('pr','merge',number,'--auto','--squash',check=False)
+          print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr); sys.exit(cp.returncode)
+          PY
