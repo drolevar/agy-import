@@ -1,5 +1,17 @@
 {
   "attempted": {
+    "1.5.19:971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90": {
+      "count": 1,
+      "last_attempt": 1,
+      "last_release": {
+        "asset_digest": "971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90",
+        "asset_name": "agy_cli_linux_x64.tar.gz",
+        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.19/agy_cli_linux_x64.tar.gz",
+        "published_at": "2026-11-28T08:03:00Z",
+        "tag": "1.5.19",
+        "version": "1.5.19"
+      }
+    },
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "count": 2,
       "last_attempt": 2,
@@ -25,6 +37,14 @@
     }
   },
   "observed": {
+    "1.5.19:971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90": {
+      "asset_digest": "971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90",
+      "asset_name": "agy_cli_linux_x64.tar.gz",
+      "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.19/agy_cli_linux_x64.tar.gz",
+      "published_at": "2026-11-28T08:03:00Z",
+      "tag": "1.5.19",
+      "version": "1.5.19"
+    },
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "asset_digest": "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
       "asset_name": "agy_cli_linux_x64.tar.gz",
@@ -37,6 +57,19 @@
   "published": {},
   "schema_version": 1,
   "tasks": {
+    "1.5.19:971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90": {
+      "attempt": 1,
+      "release": {
+        "asset_digest": "971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90",
+        "asset_name": "agy_cli_linux_x64.tar.gz",
+        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.19/agy_cli_linux_x64.tar.gz",
+        "published_at": "2026-11-28T08:03:00Z",
+        "tag": "1.5.19",
+        "version": "1.5.19"
+      },
+      "reservation_id": "initial-1.5.19:971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90-1-9148a9261d57",
+      "status": "reserved"
+    },
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "attempt": 2,
       "release": {
