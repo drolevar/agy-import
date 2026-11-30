@@ -343,6 +343,7 @@
     }
   },
   "date": "2026-11-29",
+  "evidence_label": "Diagnostic phase capture supporting the reviewed attribution. It is not a self-enforcing regression test; native-certification-local/cloud evidence enforces the repaired preservation condition.",
   "harness": "scripts/native_preservation_matrix.py",
   "helper_sha256": "699dcd4394f3d40e4e0e79c9d0a704901bbabf9a9b395fc3f0470b06d032a739",
   "semantic_invariants": [
@@ -354,6 +355,6 @@
     "exact retry through the real Go client returns already_exists with stable conversation identity",
     "relational title is empty because native AGY derives the display label from the preview; helper-only titles are not asserted"
   ],
-  "status": "passed",
+  "status": "diagnostic_capture",
   "target": "controlled localhost Gemini-compatible provider; not Google-hosted-provider evidence"
 }

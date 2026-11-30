@@ -30,4 +30,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
         run: python3 scripts/maintenance_reconcile.py

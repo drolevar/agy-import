@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Phase-attributed native/helper preservation matrix for one exact AGY binary."""
+"""Diagnostic phase-attributed native/helper preservation capture for one exact AGY binary.
+
+This harness records measurements; scripts/native_certification.py is the
+self-enforcing preservation regression gate.
+"""
 import json, os, shutil, sqlite3, subprocess, sys, threading, hashlib, tempfile, textwrap
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -131,7 +135,7 @@ def main():
         print(json.dumps({'status':'failed','failure':str(e)})); return 1
     seed_messages=[{'role':'user','text':'MATRIX_SEED_USER exact history\nwith newline'},{'role':'assistant','text':'MATRIX_SEED_ASSISTANT exact reply'}]
     target_messages=[{'role':'user','text':'MATRIX_TARGET_USER exact history'},{'role':'assistant','text':'MATRIX_TARGET_ASSISTANT exact reply'}]
-    report={'status':'passed','agy_sha256':nc.sha256(agy),'helper_sha256':nc.sha256(helper),'cases':{}}
+    report={'status':'diagnostic_capture','agy_sha256':nc.sha256(agy),'helper_sha256':nc.sha256(helper),'cases':{}}
 
     def make_case(seed_origin,target_origin):
         name=f'{seed_origin}-seed_{target_origin}-target'; case_root=root/name

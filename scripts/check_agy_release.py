@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic upstream-release detector with durable state on maintenance-state branch."""
-import argparse, base64, hashlib, json, os, subprocess, sys, tempfile, urllib.request, uuid
+import argparse, base64, datetime, hashlib, json, os, subprocess, sys, tempfile, urllib.request, uuid
 from pathlib import Path
 
 STATE_PATH='.github/maintenance/state.json'
@@ -53,40 +53,163 @@ def save_remote(repo,state,blob_sha,message):
     if blob_sha: args += ['-f',f'sha={blob_sha}']
     gh(args,input_data=None)
 
-def find_reservation_run(repo,reservation_id,limit=10):
-    cp=gh(['run','list','--repo',repo,'--workflow','agy-maintenance.lock.yml','--event','workflow_dispatch','--limit',str(limit),'--json','databaseId,status,conclusion,url,createdAt'],check=False)
-    if cp.returncode: return None
+RESERVATION_RUN_PREFIX='agy-maintenance-reservation:'
+ACTIVE_RUN_STATUSES={'queued','in_progress','waiting','requested','pending'}
+
+def reservation_run_title(reservation_id):
+    return RESERVATION_RUN_PREFIX+reservation_id
+
+def lookup_reservation_run(repo,reservation_id,limit=1000):
+    """Return (matching run, lookup error). Exact run-name metadata works while queued."""
+    cp=gh(['run','list','--repo',repo,'--workflow','agy-maintenance.lock.yml','--event','workflow_dispatch','--limit',str(limit),'--json','databaseId,status,conclusion,url,createdAt,displayTitle'],check=False)
+    if cp.returncode: return None,(cp.stderr or cp.stdout or 'run list failed')
     try: runs=json.loads(cp.stdout or '[]')
-    except Exception: return None
+    except Exception as e: return None,str(e)
+    expected=reservation_run_title(reservation_id)
     for run in runs:
+        if run.get('displayTitle')==expected:
+            return run,None
+    # Compatibility fallback for reservations created before reservation-bearing run names.
+    # Missing or unavailable logs are never treated as proof that no run exists.
+    for run in runs[:10]:
+        if run.get('status') not in {'completed','success','failure','cancelled','timed_out'}:
+            continue
         log=gh(['run','view',str(run.get('databaseId')),'--repo',repo,'--log'],check=False)
         if reservation_id in ((log.stdout or '')+(log.stderr or '')):
-            return run
-    return None
+            return run,None
+    return None,None
+
+def find_reservation_run(repo,reservation_id,limit=1000):
+    run,_=lookup_reservation_run(repo,reservation_id,limit)
+    return run
+
+def definite_dispatch_rejection(cp):
+    text=((cp.stderr or '')+' '+(cp.stdout or '')).lower()
+    definite=('http 422','validation failed','workflow not found','http 404','not found','http 400','bad request','http 401','bad credentials','http 403','forbidden','required input','missing input','http 429','rate limit')
+    return any(marker in text for marker in definite)
+
+def apply_dispatch_lookup(task,runinfo):
+    """Record a located accepted run without deciding its terminal semantic outcome."""
+    if not runinfo: return False
+    task['run_id']=runinfo.get('databaseId')
+    task['run_url']=runinfo.get('url')
+    if runinfo.get('status') in ACTIVE_RUN_STATUSES:
+        task['status']='dispatched'
+        active=task.get('active_repair')
+        if active:
+            active['status']='dispatched'; active['run_id']=runinfo.get('databaseId')
+    else:
+        # Completion reconciliation is authoritative for success/no-output/repair-head semantics.
+        task['status']='completed_pending_reconcile'
+        active=task.get('active_repair')
+        if active:
+            active['status']='dispatched'; active['run_id']=runinfo.get('databaseId')
+    return True
 
 def reconcile_dispatch_result(repo,fingerprint,reservation_id,cp):
-    """After a nonzero/uncertain dispatch call, check for a real matching run before terminalizing."""
+    """After a nonzero/uncertain dispatch call, check run metadata before terminalizing."""
     state,blob=remote_state(repo)
     task=state.get('tasks',{}).get(fingerprint)
     if not task or task.get('reservation_id')!=reservation_id:
         return state,blob,False
-    runinfo=find_reservation_run(repo,reservation_id)
-    if runinfo:
-        task['run_id']=runinfo.get('databaseId')
-        task['run_url']=runinfo.get('url')
-        if runinfo.get('status') in {'queued','in_progress','waiting','requested'}:
-            task['status']='dispatched'
+    runinfo,lookup_error=lookup_reservation_run(repo,reservation_id)
+    located=apply_dispatch_lookup(task,runinfo)
+    if not located:
+        if definite_dispatch_rejection(cp):
+            task['status']='dispatch_rejected'
+            task['terminal_outcome']='dispatch_rejected'
+            task['terminal_error']=(cp.stderr or cp.stdout or '')[-1000:]
+            task.pop('active_repair',None)
         else:
-            task['status']='failed'
-            task['terminal_outcome']='agent_'+(runinfo.get('conclusion') or 'unknown')
-            task['terminal_run_id']=runinfo.get('databaseId')
+            uncertainty=task.get('dispatch_uncertainty') or {}
+            uncertainty.update({'reservation_id':reservation_id,'checks':1,'lookup_error':bool(lookup_error),'last_error':(lookup_error or (cp.stderr or cp.stdout or ''))[-500:]})
+            task['dispatch_uncertainty']=uncertainty
+            task['status']='dispatch_uncertain'
+            active=task.get('active_repair')
+            if active: active['status']='dispatch_uncertain'
     else:
-        task['status']='dispatch_failed'
-        task['terminal_outcome']='dispatch_unconfirmed'
-        task['terminal_error']=(cp.stderr or cp.stdout or '')[-1000:]
+        task.pop('dispatch_uncertainty',None)
+        finalize_completed_dispatch(repo,state,fingerprint,task,runinfo)
     state['tasks'][fingerprint]=task
     save_remote(repo,state,blob,f'Reconcile dispatch outcome for {fingerprint}')
-    return state,blob,bool(runinfo and runinfo.get('status') in {'queued','in_progress','waiting','requested'})
+    return state,blob,bool(runinfo and runinfo.get('status') in ACTIVE_RUN_STATUSES)
+
+def resolve_uncertain_reservation(repo,state,fingerprint):
+    """Resolve one stored uncertain dispatch without allocating another paid attempt.
+
+    Returns (resolution, changed). Resolution is active, unresolved, or blocked.
+    At most three separate lookup failures/invisible scans produce an explicit
+    blocked outcome; successful metadata lookup always wins over elapsed time.
+    """
+    task=state.get('tasks',{}).get(fingerprint)
+    if not task or task.get('status')!='dispatch_uncertain': return 'not_uncertain',False
+    reservation_id=task.get('reservation_id')
+    runinfo,lookup_error=lookup_reservation_run(repo,reservation_id)
+    uncertainty=task.setdefault('dispatch_uncertainty',{'reservation_id':reservation_id,'checks':0})
+    if runinfo:
+        apply_dispatch_lookup(task,runinfo)
+        uncertainty['resolved']=True
+        finalize_completed_dispatch(repo,state,fingerprint,task,runinfo)
+        state['tasks'][fingerprint]=task
+        return 'active',True
+    uncertainty['checks']=int(uncertainty.get('checks',0))+1
+    uncertainty['lookup_error']=bool(lookup_error)
+    uncertainty['last_error']=(lookup_error or 'no reservation-bearing run visible')[-500:]
+    if uncertainty['checks']>=3:
+        outcome='dispatch_association_lookup_unavailable' if lookup_error else 'dispatch_association_unconfirmed'
+        task['status']='dispatch_blocked'
+        task['terminal_outcome']=outcome
+        task.pop('active_repair',None)
+        state['blocked'][fingerprint]={'reason':outcome,'attempts':state.get('attempted',{}).get(fingerprint,{}).get('count',0),'release':task.get('release'),'reservation_id':reservation_id}
+        state['tasks'][fingerprint]=task
+        return 'blocked',True
+    state['tasks'][fingerprint]=task
+    return 'unresolved',True
+
+def stamp_terminal(task,outcome,run,conclusion):
+    task['terminal_outcome']=outcome
+    task['terminal_run_id']=run.get('databaseId')
+    task['terminal_run_url']=run.get('url')
+    task['terminal_conclusion']=conclusion
+    task['terminal_at']=datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+def apply_terminal_outcome(repo,state,fp,task,kind,run,conclusion,ghfunc=None):
+    """Apply the authoritative terminal outcome for one completed reservation."""
+    ghfunc=ghfunc or gh
+    conclusion=(conclusion or run.get('conclusion') or '').lower()
+    active=task.get('active_repair') if kind=='repair' else None
+    if active:
+        pr=json.loads(ghfunc(['pr','view',str(task.get('pr_number')),'--repo',repo,'--json','number,state,headRefOid']).stdout)
+        new_head=pr.get('headRefOid')
+        head_changed=new_head and new_head!=active.get('head_sha')
+        task.pop('active_repair',None)
+        if conclusion=='success' and head_changed:
+            task['status']='in_progress'; outcome='repair_completed_new_head'
+        elif head_changed:
+            task['status']='in_progress'; outcome='repair_failed_but_head_changed'
+        else:
+            task['status']='repair_failed' if conclusion!='success' else 'repair_no_output'
+            outcome=('repair_'+(conclusion or 'failure')+'_no_new_head') if conclusion!='success' else 'repair_success_no_new_head'
+            state['blocked'][fp]={'reason':outcome,'attempts':state['attempted'].get(fp,{}).get('count',0),'release':task.get('release'),'run_id':run.get('databaseId'),'run_url':run.get('url')}
+            upsert_blocked_issue(repo,fp,task.get('release') or {'tag':fp,'asset_digest':''},state['attempted'].get(fp,{}).get('count',0),False)
+    else:
+        pr=open_pr_for_fingerprint(repo,fp)
+        if conclusion=='success':
+            if pr:
+                task['status']='in_progress'; task['pr_number']=pr['number']; outcome='agent_completed_pr'
+            else:
+                task['status']='no_output'; outcome='agent_success_no_pr'
+        else:
+            task['status']='failed'; outcome='agent_'+(conclusion or 'failure')+'_no_pr'
+    stamp_terminal(task,outcome,run,conclusion)
+    state['tasks'][fp]=task
+    return outcome
+
+def finalize_completed_dispatch(repo,state,fingerprint,task,runinfo):
+    if not runinfo or runinfo.get('status') in ACTIVE_RUN_STATUSES:
+        return None
+    kind='repair' if task.get('active_repair') else 'initial'
+    return apply_terminal_outcome(repo,state,fingerprint,task,kind,runinfo,runinfo.get('conclusion') or '')
 
 def open_pr_for_fingerprint(repo,fingerprint):
     cp=gh(['pr','list','--repo',repo,'--state','open','--json','number,title,body,headRefName','--limit','100'],check=False)
@@ -166,7 +289,13 @@ def main():
         if use_remote and not args.dry_run: save_remote(args.repository,state,blob_sha,'Block exhausted AGY maintenance')
         print(json.dumps({'action':'blocked','reason':'retry budget exhausted','attempts':attempts,'issue':issue,'release':identity})); return 2
 
-    if task.get('status') in {'reserved','repair_reserved','dispatched','running'}:
+    if task.get('status')=='dispatch_uncertain':
+        resolution,changed=resolve_uncertain_reservation(args.repository,state,fingerprint)
+        if changed and use_remote and not args.dry_run:
+            save_remote(args.repository,state,blob_sha,'Resolve uncertain maintenance dispatch')
+        print(json.dumps({'action':'blocked' if resolution=='blocked' else 'none','reason':'dispatch uncertainty '+resolution,'fingerprint':fingerprint,'resolution':resolution}))
+        return 2 if resolution=='blocked' else 0
+    if task.get('status') in {'reserved','repair_reserved','dispatched','running','completed_pending_reconcile'}:
         print(json.dumps({'action':'none','reason':'active maintenance reservation exists','fingerprint':fingerprint,'status':task.get('status')})); return 0
 
     result={'action':'dispatch','release':identity,'fingerprint':fingerprint,'attempt':attempts+1,'dry_run':args.dry_run}

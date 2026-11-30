@@ -93,6 +93,18 @@ class DetectorRehearsal(unittest.TestCase):
         self.assertEqual(code,1)
         final=save2.call_args.args[1]
         self.assertNotIn(final['tasks'][fp]['status'],{'reserved','dispatched','running'})
-        self.assertIn(final['tasks'][fp]['terminal_outcome'],{'dispatch_failed','dispatch_unconfirmed'})
+        self.assertIn(final['tasks'][fp]['terminal_outcome'],{'dispatch_rejected'})
+
+    def test_uncertain_dispatch_is_resolved_without_allocating_duplicate_attempt(self):
+        fp=TAG+':'+DIGEST
+        identity={'tag':TAG,'version':TAG,'asset_digest':DIGEST}
+        state={**copy.deepcopy(detector.EMPTY),'attempted':{fp:{'count':1}},'tasks':{fp:{'status':'dispatch_uncertain','release':identity,'reservation_id':'initial-'+fp+'-1-test','dispatch_uncertainty':{'reservation_id':'initial-'+fp+'-1-test','checks':1}}}}
+        code,out,save,gh=self.run_detector(state)
+        self.assertEqual(code,0)
+        self.assertIn('dispatch uncertainty',out)
+        self.assertFalse(any(call.args and call.args[0][:2]==['workflow','run'] for call in gh.call_args_list))
+        final=save.call_args.args[1]
+        self.assertEqual(final['attempted'][fp]['count'],1)
+        self.assertEqual(final['tasks'][fp]['status'],'dispatch_uncertain')
 
 if __name__=='__main__': unittest.main()

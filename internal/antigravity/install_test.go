@@ -138,6 +138,35 @@ func TestImportWritesNativeJetboxProjection(t *testing.T) {
 	}
 }
 
+func TestLeadingNewlineAndAssistantOnlyPreviewsCompleteAndRetry(t *testing.T) {
+	cases := []struct {
+		name     string
+		messages []ImportMessage
+	}{
+		{name: "leading-newline", messages: []ImportMessage{{Role: "user", Text: "\nhello"}, {Role: "assistant", Text: "answer"}}},
+		{name: "assistant-only", messages: []ImportMessage{{Role: "assistant", Text: "assistant only answer"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := filepath.Join(t.TempDir(), "store")
+			options := testImportOptions(store, "preview-"+tc.name)
+			options.Messages = tc.messages
+			first := installForTest(t, options)
+			if first.Status != "created" {
+				t.Fatalf("first import status=%s error=%s: %s", first.Status, first.ErrorCode, first.ErrorMessage)
+			}
+			retry := installForTest(t, options)
+			if retry.Status != "already_exists" || retry.ConversationID != first.ConversationID {
+				t.Fatalf("retry=%+v first=%+v", retry, first)
+			}
+			entries, err := filepath.Glob(filepath.Join(store, "conversations", "*.db"))
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("duplicate or missing database artifacts: entries=%v err=%v", entries, err)
+			}
+		})
+	}
+}
+
 func TestCorruptJournalFailsClosedInsteadOfAllocatingSecondConversation(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "store")
 	operation := "corrupt-journal"

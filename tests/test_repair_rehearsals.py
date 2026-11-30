@@ -8,7 +8,7 @@ import check_agy_release as statestore
 
 FP='1.5.20:abc'; HEAD='h'*40
 
-def cp(stdout='',code=0): return type('CP',(),{'stdout':stdout,'stderr':'','returncode':code})()
+def cp(stdout='',code=0,stderr=''): return type('CP',(),{'stdout':stdout,'stderr':stderr,'returncode':code})()
 
 class RepairRehearsal(unittest.TestCase):
     def fixture(self,attempts=1,head=HEAD,active=None):
@@ -95,16 +95,63 @@ class TrustedControllerConfigurationTest(unittest.TestCase):
         def fake_gh(args,check=True):
             pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':HEAD,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
-            if args[:2]==['workflow','run']: return cp('dispatch failed',1)
+            if args[:2]==['workflow','run']: return cp('',1,'HTTP 422: validation failed')
+            if args[:2]==['run','list']: return cp('[]')
             raise AssertionError(args)
         release={'tag':'1.5.20','asset_digest':'abc'}
         state=copy.deepcopy(statestore.EMPTY); state['attempted'][FP]={'count':1}; state['tasks'][FP]={'status':'in_progress','release':release}
         env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':'check-failure','TRIGGER_HEAD_SHA':HEAD,'TRIGGER_ID':'run-1'}
-        with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh),mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',side_effect=[(state,'blob'),(state,'blob2')]),mock.patch.object(statestore,'save_remote') as save:
+        with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh),mock.patch.object(statestore,'gh',side_effect=fake_gh),mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',side_effect=[(state,'blob'),(state,'blob2')]),mock.patch.object(statestore,'save_remote') as save:
             code=maintenance_repair.main()
         self.assertEqual(code,1)
         final=save.call_args.args[1]['tasks'][FP]
         self.assertNotIn('active_repair',final)
-        self.assertEqual(final['status'],'dispatch_failed')
+        self.assertEqual(final['status'],'dispatch_rejected')
+
+    def test_repair_uncertain_dispatch_uses_queued_run_title_and_keeps_single_attempt(self):
+        release={'tag':'1.5.20','asset_digest':'abc'}
+        state=copy.deepcopy(statestore.EMPTY); state['attempted'][FP]={'count':1}; state['tasks'][FP]={'status':'in_progress','release':release}
+        pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':HEAD,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
+        reservation={}
+        def fake_gh(args,check=True):
+            if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['workflow','run']:
+                for index,arg in enumerate(args):
+                    if arg=='-f' and args[index+1].startswith('reservation_id='):
+                        reservation['id']=args[index+1].split('=',1)[1]
+                return cp('',1,'i/o timeout')
+            if args[:2]==['run','list']:
+                row={'databaseId':321,'status':'queued','conclusion':None,'url':'https://example/run/321','createdAt':'2026-11-30T00:00:00Z','displayTitle':'agy-maintenance-reservation:'+reservation['id']}
+                return cp(json.dumps([row]))
+            raise AssertionError(args)
+        env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':'check-failure','TRIGGER_HEAD_SHA':HEAD,'TRIGGER_ID':'run-1'}
+        with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh),mock.patch.object(statestore,'gh',side_effect=fake_gh),mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',side_effect=[(state,'blob'),(state,'blob2')]),mock.patch.object(statestore,'save_remote') as save:
+            code=maintenance_repair.main()
+        self.assertEqual(code,1)
+        final=save.call_args.args[1]['tasks'][FP]
+        self.assertEqual(final['status'],'dispatched')
+        self.assertEqual(final['run_id'],321)
+        self.assertEqual(final['active_repair']['status'],'dispatched')
+        self.assertEqual(final['active_repair']['run_id'],321)
+        self.assertEqual(save.call_args.args[1]['attempted'][FP]['count'],2)
+
+    def test_repair_uncertain_dispatch_without_visible_run_remains_uncertain_and_active(self):
+        release={'tag':'1.5.20','asset_digest':'abc'}
+        state=copy.deepcopy(statestore.EMPTY); state['attempted'][FP]={'count':1}; state['tasks'][FP]={'status':'in_progress','release':release}
+        pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':HEAD,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
+        def fake_gh(args,check=True):
+            if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['workflow','run']: return cp('',1,'i/o timeout')
+            if args[:2]==['run','list']: return cp('',1,'temporary API failure')
+            raise AssertionError(args)
+        env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':'check-failure','TRIGGER_HEAD_SHA':HEAD,'TRIGGER_ID':'run-1'}
+        with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh),mock.patch.object(statestore,'gh',side_effect=fake_gh),mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',side_effect=[(state,'blob'),(state,'blob2')]),mock.patch.object(statestore,'save_remote') as save:
+            code=maintenance_repair.main()
+        self.assertEqual(code,1)
+        final=save.call_args.args[1]['tasks'][FP]
+        self.assertEqual(final['status'],'dispatch_uncertain')
+        self.assertIn('active_repair',final)
+        self.assertEqual(final['active_repair']['status'],'dispatch_uncertain')
+        self.assertNotIn('terminal_outcome',final)
 
 if __name__=='__main__': unittest.main()

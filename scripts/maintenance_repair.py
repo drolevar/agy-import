@@ -31,6 +31,12 @@ def main():
     if fingerprint in state.get('blocked',{}):
         print(json.dumps({'dispatch':False,'blocked':True,'reason':state['blocked'][fingerprint].get('reason','previously blocked')}))
         return 2
+    if task.get('status')=='dispatch_uncertain':
+        resolution,changed=statestore.resolve_uncertain_reservation(repo,state,fingerprint)
+        if changed:
+            statestore.save_remote(repo,state,blob,'Resolve uncertain repair dispatch')
+        print(json.dumps({'dispatch':False,'reason':'dispatch uncertainty '+resolution,'fingerprint':fingerprint,'resolution':resolution}))
+        return 2 if resolution=='blocked' else 0
     head=pr.get('headRefOid')
     trigger_head=os.environ.get('TRIGGER_HEAD_SHA') or head
     trigger_id=os.environ.get('TRIGGER_ID') or reason
@@ -69,16 +75,24 @@ def main():
         fresh,fresh_blob=statestore.remote_state(repo)
         fresh_task=fresh.get('tasks',{}).get(fingerprint)
         if fresh_task and fresh_task.get('reservation_id')==reservation_id:
-            runinfo=statestore.find_reservation_run(repo,reservation_id)
-            if runinfo and runinfo.get('status') in {'queued','in_progress','waiting','requested'}:
-                fresh_task['status']='dispatched'
-                fresh_task['run_id']=runinfo.get('databaseId')
-                active=fresh_task.get('active_repair')
-                if active: active['run_id']=runinfo.get('databaseId'); active['status']='dispatched'
+            runinfo,lookup_error=statestore.lookup_reservation_run(repo,reservation_id)
+            located=statestore.apply_dispatch_lookup(fresh_task,runinfo)
+            if not located:
+                if statestore.definite_dispatch_rejection(cp):
+                    fresh_task['status']='dispatch_rejected'
+                    fresh_task['terminal_outcome']='dispatch_rejected'
+                    fresh_task['terminal_error']=(cp.stderr or cp.stdout or '')[-1000:]
+                    fresh_task.pop('active_repair',None)
+                else:
+                    uncertainty=fresh_task.get('dispatch_uncertainty') or {}
+                    uncertainty.update({'reservation_id':reservation_id,'checks':1,'lookup_error':bool(lookup_error),'last_error':(lookup_error or (cp.stderr or cp.stdout or ''))[-500:]})
+                    fresh_task['dispatch_uncertainty']=uncertainty
+                    fresh_task['status']='dispatch_uncertain'
+                    active=fresh_task.get('active_repair')
+                    if active: active['status']='dispatch_uncertain'
             else:
-                fresh_task['status']='dispatch_failed'
-                fresh_task['terminal_outcome']='dispatch_unconfirmed'
-                fresh_task.pop('active_repair',None)
+                fresh_task.pop('dispatch_uncertainty',None)
+                statestore.finalize_completed_dispatch(repo,fresh,fingerprint,fresh_task,runinfo)
             fresh['tasks'][fingerprint]=fresh_task
             statestore.save_remote(repo,fresh,fresh_blob,f'Reconcile repair dispatch outcome for {fingerprint}')
     return cp.returncode

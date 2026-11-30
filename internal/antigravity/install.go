@@ -882,26 +882,39 @@ func verifyJetboxSummary(store, conversationID, workspaceURI string) error {
 		if err != nil {
 			return err
 		}
-		hasNativeProjection := false
+		hasStepCount := false
+		hasTrajectoryIdentity := false
+		trackedWorkspaceMatches := false
 		workspaceMatches := false
 		for _, valueField := range valueFields {
-			if valueField.number == 1 && valueField.wire == 2 && len(valueField.bytes) != 0 {
-				hasNativeProjection = true
-			}
-			if valueField.number != 9 || valueField.wire != 2 {
-				continue
-			}
-			metadataFields, err := parseWire(valueField.bytes)
-			if err != nil {
-				return err
-			}
-			for _, metadataField := range metadataFields {
-				if metadataField.number == 1 && metadataField.wire == 2 && string(metadataField.bytes) == workspaceURI {
-					workspaceMatches = true
+			switch {
+			case valueField.number == 2 && valueField.wire == 0:
+				hasStepCount = true
+			case valueField.number == 4 && valueField.wire == 2 && len(valueField.bytes) == 36:
+				hasTrajectoryIdentity = true
+			case valueField.number == 9 && valueField.wire == 2:
+				metadataFields, err := parseWire(valueField.bytes)
+				if err != nil {
+					return err
+				}
+				for _, metadataField := range metadataFields {
+					if metadataField.number == 1 && metadataField.wire == 2 && string(metadataField.bytes) == workspaceURI {
+						workspaceMatches = true
+					}
+				}
+			case valueField.number == 17 && valueField.wire == 2:
+				trackedFields, err := parseWire(valueField.bytes)
+				if err != nil {
+					return err
+				}
+				for _, trackedField := range trackedFields {
+					if trackedField.number == 6 && trackedField.wire == 2 && string(trackedField.bytes) == conversationID {
+						trackedWorkspaceMatches = true
+					}
 				}
 			}
 		}
-		if workspaceMatches && hasNativeProjection {
+		if workspaceMatches && hasStepCount && hasTrajectoryIdentity && trackedWorkspaceMatches {
 			return nil
 		}
 		return errors.New("Jetbox entry exists but does not contain the expected native workspace projection")

@@ -1,5 +1,6 @@
 ---
 name: agy-maintenance
+run-name: "agy-maintenance-reservation:${{ inputs.reservation_id }}"
 description: Inspect one new AGY CLI release, repair exact-build importer compatibility, and open one bounded maintenance PR.
 intent: Produce evidence-backed exact-build compatibility changes only; never broaden version ranges or weaken gates.
 on:
