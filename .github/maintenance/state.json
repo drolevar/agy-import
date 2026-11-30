@@ -68,7 +68,13 @@
         "version": "1.5.19"
       },
       "reservation_id": "initial-1.5.19:971a4aa707fb0886d4e1df5f1f50bad7b01aa492d0b1f13df4ea7402e96dae90-1-9148a9261d57",
-      "status": "reserved"
+      "status": "no_output",
+      "terminal_at": "2026-11-30T15:20:09.746633+00:00",
+      "terminal_conclusion": "success",
+      "terminal_kind": "initial",
+      "terminal_outcome": "agent_success_no_pr",
+      "terminal_run_id": 46447162809,
+      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/46447162809"
     },
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "attempt": 2,
