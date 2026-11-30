@@ -1,0 +1,96 @@
+name: Helper and native certification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helper-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: '1.27.4', cache: false}
+      - name: Build helper
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./cmd/... ./internal/...
+          go test -race -shuffle=on -timeout=5m ./cmd/... ./internal/...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/agy-import" ./cmd/agy-import
+      - name: Build pinned showagent discovery consumer
+        run: |
+          git clone --filter=blob:none https://github.com/drolevar/showagent.git "$RUNNER_TEMP/showagent-src"
+          cd "$RUNNER_TEMP/showagent-src"
+          git checkout 6a2756ac1556fdbb8ca8932c249bc57558287e7b
+          go build -o "$RUNNER_TEMP/showagent" ./cmd/showagent
+      - name: Certify every candidate AGY build
+        env:
+          CERT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/certification-evidence"
+          count=0
+          harness="scripts/native_certification.py"
+          validator="scripts/validate_compatibility_evidence.py"
+          if [[ "${GITHUB_HEAD_REF:-}" == maintenance/agy-* ]]; then
+            git fetch --depth=1 origin main
+            if git cat-file -e origin/main:scripts/native_certification.py 2>/dev/null; then
+              git show origin/main:scripts/native_certification.py > "$RUNNER_TEMP/native_certification.py"
+              harness="$RUNNER_TEMP/native_certification.py"
+            fi
+            if git cat-file -e origin/main:scripts/validate_compatibility_evidence.py 2>/dev/null; then
+              git show origin/main:scripts/validate_compatibility_evidence.py > "$RUNNER_TEMP/validate_compatibility_evidence.py"
+              validator="$RUNNER_TEMP/validate_compatibility_evidence.py"
+            fi
+          fi
+          while IFS= read -r candidate; do
+            count=$((count+1))
+            version="$(jq -r .version <<<"$candidate")"
+            url="https://github.com/google-antigravity/antigravity-cli/releases/download/$(jq -r .release_tag <<<"$candidate")/$(jq -r .archive_name <<<"$candidate")"
+            dir="$RUNNER_TEMP/agy-$version"
+            mkdir -p "$dir"
+            curl -fsSL "$url" -o "$dir/archive.tgz"
+            echo "$(jq -r .archive_sha256 <<<"$candidate")  $dir/archive.tgz" | sha256sum -c -
+            tar -xzf "$dir/archive.tgz" -C "$dir"
+            binary="$dir/$(jq -r .effective_binary_name <<<"$candidate")"
+            echo "$(jq -r .effective_binary_sha256 <<<"$candidate")  $binary" | sha256sum -c -
+            export AGY_IMPORT_TEST_AGY="$binary"
+            export AGY_IMPORT_TEST_HELPER="$RUNNER_TEMP/agy-import"
+            (cd integration/clienthelper && go test -race -timeout=5m ./...)
+            evidence="$RUNNER_TEMP/certification-evidence/agy-${version}.json"
+            set +e
+            python3 "$harness" "$RUNNER_TEMP/agy-import" "$binary" "$RUNNER_TEMP/native-certification-$version" "$RUNNER_TEMP/showagent" | tee "$evidence"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -ne 0 ]; then exit "$status"; fi
+          done < <(jq -c '.candidates[]' compatibility/candidates.json)
+          test "$count" -gt 0
+          fingerprint="$(printf '%s' "$PR_BODY" | sed -n 's/.*agy-maintenance-fingerprint:\([^[:space:]]*\).*/\1/p' | head -1)"
+          if [[ "${GITHUB_HEAD_REF:-}" == maintenance/agy-* ]] && [ -z "$fingerprint" ]; then
+            echo 'maintenance PR is missing required agy-maintenance-fingerprint marker' >&2
+            exit 1
+          fi
+          if [ -n "$fingerprint" ]; then
+            python3 "$validator" --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import" --fingerprint "$fingerprint"
+          else
+            python3 "$validator" --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: native-certification-evidence
+          path: ${{ runner.temp }}/certification-evidence
+          if-no-files-found: ignore
+          retention-days: 30

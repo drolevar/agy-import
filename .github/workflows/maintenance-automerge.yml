@@ -1,0 +1,52 @@
+name: maintenance-automerge
+
+on:
+  workflow_run:
+    workflows: ["maintenance-gate", "Helper and native certification"]
+    types: [completed]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: maintenance-automerge-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  enable:
+    if: vars.MAINTENANCE_ENABLED == 'true' && (github.event_name == 'pull_request_review' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+      - name: Enable guarded squash auto-merge for trusted maintenance PRs
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_JSON: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          REVIEW_PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -n "$REVIEW_PR_NUMBER" ] && [ "$REVIEW_PR_NUMBER" != "null" ]; then
+            number="$REVIEW_PR_NUMBER"
+          else
+            number="$(python3 - <<'PY'
+          import json, os
+          prs=json.loads(os.environ.get('RUN_JSON') or '[]')
+          print(prs[0]['number'] if prs else '')
+          PY
+          )"
+          fi
+          if [ -z "$number" ]; then echo 'workflow event is not associated with a PR'; exit 0; fi
+          git show origin/main:.github/maintenance/validate_pr_policy.py > "$RUNNER_TEMP/validate_pr_policy.py"
+          base="$(gh pr view "$number" --repo "$GH_REPO" --json baseRefOid --jq .baseRefOid)"
+          read -r head branch <<<"$(gh pr view "$number" --repo "$GH_REPO" --json headRefOid,headRefName --jq '[.headRefOid,.headRefName] | @tsv')"
+          git fetch origin "+refs/heads/${branch}:refs/remotes/maintenance/${number}"
+          TRUSTED_POLICY="$RUNNER_TEMP/validate_pr_policy.py" PR_BASE="$base" PR_NUMBER="$number" python3 scripts/maintenance_automerge.py

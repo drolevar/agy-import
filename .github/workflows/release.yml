@@ -1,0 +1,120 @@
+name: Publish helper maintenance release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Exact commit to recover/publish; defaults to the workflow commit
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: agy-import-release-publication
+  cancel-in-progress: false
+
+jobs:
+  intent:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.intent.outputs.publish }}
+      version: ${{ steps.intent.outputs.version }}
+      commit: ${{ steps.intent.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit_sha || github.sha }}
+          fetch-depth: 0
+      - id: intent
+        run: |
+          commit="$(git rev-parse HEAD)"
+          publish="$(jq -r '.publish == true' release/intent.json)"
+          version="$(jq -r .helper_version release/intent.json)"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  certify:
+    needs: intent
+    if: github.repository == 'drolevar/agy-import' && needs.intent.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.intent.outputs.commit }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: '1.27.4', cache: false}
+      - name: Retest exact release commit and candidate native compatibility
+        env:
+          CERT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ needs.intent.outputs.commit }}"
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./cmd/... ./internal/...
+          go test -race -shuffle=on -timeout=5m ./cmd/... ./internal/...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/agy-import" ./cmd/agy-import
+          git clone --filter=blob:none https://github.com/drolevar/showagent.git "$RUNNER_TEMP/showagent-src"
+          (cd "$RUNNER_TEMP/showagent-src" && git checkout 6a2756ac1556fdbb8ca8932c249bc57558287e7b && go build -o "$RUNNER_TEMP/showagent" ./cmd/showagent)
+          mkdir -p "$RUNNER_TEMP/certification-evidence"
+          count=0
+          while IFS= read -r candidate; do
+            count=$((count+1))
+            version="$(jq -r .version <<<"$candidate")"
+            dir="$RUNNER_TEMP/agy-$version"; mkdir -p "$dir"
+            url="https://github.com/google-antigravity/antigravity-cli/releases/download/$(jq -r .release_tag <<<"$candidate")/$(jq -r .archive_name <<<"$candidate")"
+            curl -fsSL "$url" -o "$dir/archive.tgz"
+            echo "$(jq -r .archive_sha256 <<<"$candidate")  $dir/archive.tgz" | sha256sum -c -
+            tar -xzf "$dir/archive.tgz" -C "$dir"
+            binary="$dir/$(jq -r .effective_binary_name <<<"$candidate")"
+            echo "$(jq -r .effective_binary_sha256 <<<"$candidate")  $binary" | sha256sum -c -
+            python3 scripts/native_certification.py "$RUNNER_TEMP/agy-import" "$binary" "$RUNNER_TEMP/native-certification-$version" "$RUNNER_TEMP/showagent" > "$RUNNER_TEMP/certification-evidence/agy-$version.json"
+          done < <(jq -c '.candidates[]' compatibility/candidates.json)
+          test "$count" -gt 0
+          python3 scripts/validate_compatibility_evidence.py --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import"
+
+  publish:
+    needs: [intent, certify]
+    if: github.repository == 'drolevar/agy-import' && needs.intent.outputs.publish == 'true' && vars.AUTO_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.intent.outputs.commit }}
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: '1.27.4', cache: false}
+      - name: Build deterministic helper assets for exact commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ needs.intent.outputs.commit }}"
+          version="${{ needs.intent.outputs.version }}"
+          test "$(jq '.builds | length' compatibility/certified-builds.json)" -gt 0
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/agy-import ./cmd/agy-import
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C dist -czf "dist/agy-import_${version}_linux_amd64.tar.gz" agy-import
+          rm -f dist/agy-import
+          (cd dist && sha256sum "agy-import_${version}_linux_amd64.tar.gz" > SHA256SUMS)
+          jq -n --arg version "$version" --arg sha "${{ needs.intent.outputs.commit }}" --slurpfile builds compatibility/certified-builds.json '{schema_version:1,helper_version:$version,commit_sha:$sha,certified_agy_builds:$builds[0].builds}' > dist/compatibility-manifest.json
+      - name: Publish retry-safe release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RECORD_MAINTENANCE_STATE: 'true'
+        run: |
+          version="${{ needs.intent.outputs.version }}"
+          python3 scripts/publish_release.py \
+            --repo "${{ github.repository }}" \
+            --tag "helper/v${version}" \
+            --commit "${{ needs.intent.outputs.commit }}" \
+            --assets-dir dist \
+            --notes "$(jq -r .notes release/intent.json)" \
+            --title "agy-import helper v${version}"

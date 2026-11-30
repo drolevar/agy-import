@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "helper_version": "0.1.0",
+  "publish": true,
+  "supported_agy_builds": ["1.5.20"],
+  "notes": "docs/release-notes/v0.1.0.md"
+}

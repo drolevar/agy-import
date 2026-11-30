@@ -1,0 +1,154 @@
+{
+  "artifact_note": "Refreshed controlled-localhost harness run after the native summary/Jetbox projection repair. This is not Google-hosted-provider evidence; blocked nonlocal attempts are recorded in evidence.outbound_constraint.",
+  "conversation_id": "15380274-cfb4-47a7-9417-24e470e02832",
+  "evidence": {
+    "agy_sha256": "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48",
+    "checks": {
+      "controlled_history_delivery": "passed",
+      "discovery": "not_run",
+      "exact_retry": "passed",
+      "import_isolation": "passed",
+      "persistence": "passed",
+      "reopen": "passed",
+      "unrelated_preservation": "passed"
+    },
+    "discovery": {
+      "skipped": "showagent binary not supplied"
+    },
+    "exact_retry_after_continuation": {
+      "returncode": 0,
+      "stable_identity": true,
+      "status": "already_exists",
+      "step_count_after": 8,
+      "step_count_before": 8
+    },
+    "first_continuation": {
+      "project_files_unchanged": true,
+      "provider_requests": 1,
+      "returncode": 0,
+      "stderr": "warning: --mode plan has no effect while slash command expansion is disabled.\n",
+      "stdout": "{\"conversation_id\":\"15380274-cfb4-47a7-9417-24e470e02832\",\"status\":\"SUCCESS\",\"response\":\"NATIVE_CERTIFICATION_REPLY\\n\",\"duration_seconds\":0.350657949,\"num_turns\":2,\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":2}}\n"
+    },
+    "harness_revision": "local",
+    "helper_sha256": "a2a3753662273d2e099e1f7f042df02395d47323afc324748f8e4d3e62c4fe02",
+    "import": {
+      "project_files_unchanged": true,
+      "provider_requests": 0,
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "{\"conversation_id\":\"15380274-cfb4-47a7-9417-24e470e02832\",\"database_path\":\"/tmp/nativecertfinal2/home/.gemini/antigravity-cli/conversations/15380274-cfb4-47a7-9417-24e470e02832.db\",\"messages_written\":2,\"operation_id\":\"native-certification-001\",\"protocol\":\"agy-import\",\"protocol_version\":1,\"representation\":\"user_assistant_text\",\"status\":\"created\",\"transcript_path\":\"/tmp/nativecertfinal2/home/.gemini/antigravity-cli/brain/15380274-cfb4-47a7-9417-24e470e02832/.system_generated/logs/transcript_full.jsonl\",\"verification\":{\"native_resume\":\"not_run\",\"storage\":\"passed\",\"transcript_round_trip\":\"passed\"},\"warnings\":[],\"workspace\":\"/tmp/nativecertfinal2/work\"}\n"
+    },
+    "outbound_constraint": {
+      "deny_proxy_targets": [
+        "play.googleapis.com:443",
+        "play.googleapis.com:443",
+        "antigravity-cli-auto-updater-974169037036.us-central1.run.app:443",
+        "play.googleapis.com:443",
+        "play.googleapis.com:443"
+      ],
+      "note": "localhost provider is excluded through NO_PROXY; all proxied non-local HTTP/HTTPS access is denied and recorded"
+    },
+    "persistence": {
+      "conversation_id": "15380274-cfb4-47a7-9417-24e470e02832",
+      "step_count_after_first_continuation": 5,
+      "transcript_reply_records": 1
+    },
+    "platform": "linux/amd64",
+    "post_import_unrelated_preservation": {
+      "jetbox_shared_metadata_sentinel": true,
+      "seed_database_exact": true,
+      "seed_summary_row_exact": true,
+      "seed_transcript_exact": true,
+      "settings_sentinel": true
+    },
+    "reopen_request": {
+      "has_prior_controlled_reply": true,
+      "has_prior_followup": true,
+      "has_reopen_followup": true,
+      "structured_matches": [
+        {
+          "kind": "user_request",
+          "role": "user",
+          "text_sha256": "3ec1933a0407b38bc8bf2adbb7c13ce28d7ab45ea7f2a328e8a041f18c7f2da7"
+        },
+        {
+          "kind": "exact",
+          "role": "model",
+          "text_sha256": "f69dfb91e778d7644adb495f6864bed7649a72f538346a5ce4deb0655cff31d5"
+        },
+        {
+          "kind": "user_request",
+          "role": "user",
+          "text_sha256": "76c7d23417128d1cdbb4e256cb41ee5de2b08ffbbd83fe55f4f61d0f3f78f589"
+        },
+        {
+          "kind": "exact",
+          "role": "model",
+          "text_sha256": "d69dd01b284152f906bd648d39b9425c0789700cc0b5bd13b70c802419ea7d29"
+        },
+        {
+          "kind": "user_request",
+          "role": "user",
+          "text_sha256": "c59dc44c64e76efe8fc3e0d05275e2cbd70be2b0f26095306685eb2203c3bfc4"
+        }
+      ],
+      "structured_roles": [
+        "user",
+        "model",
+        "user",
+        "user",
+        "model",
+        "user",
+        "user"
+      ]
+    },
+    "request": {
+      "has_followup": true,
+      "has_imported_assistant_marker": true,
+      "has_imported_user_marker": true,
+      "path": "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse",
+      "roles_in_order": true,
+      "structured_matches": [
+        {
+          "kind": "user_request",
+          "role": "user",
+          "text_sha256": "3ec1933a0407b38bc8bf2adbb7c13ce28d7ab45ea7f2a328e8a041f18c7f2da7"
+        },
+        {
+          "kind": "exact",
+          "role": "model",
+          "text_sha256": "f69dfb91e778d7644adb495f6864bed7649a72f538346a5ce4deb0655cff31d5"
+        },
+        {
+          "kind": "user_request",
+          "role": "user",
+          "text_sha256": "76c7d23417128d1cdbb4e256cb41ee5de2b08ffbbd83fe55f4f61d0f3f78f589"
+        }
+      ],
+      "structured_roles": [
+        "user",
+        "model",
+        "user",
+        "user"
+      ]
+    },
+    "run_url": "",
+    "second_continuation": {
+      "project_files_unchanged": true,
+      "provider_requests": 2,
+      "returncode": 0,
+      "stderr": "warning: --mode plan has no effect while slash command expansion is disabled.\n",
+      "stdout": "{\"conversation_id\":\"15380274-cfb4-47a7-9417-24e470e02832\",\"status\":\"SUCCESS\",\"response\":\"NATIVE_CERTIFICATION_REPLY\\n\",\"duration_seconds\":0.727568268,\"num_turns\":3,\"usage\":{\"input_tokens\":2,\"output_tokens\":2,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":4}}\n"
+    },
+    "unrelated_preservation": {
+      "jetbox_fabricated_unknown_sentinel_after_native": false,
+      "jetbox_native_projection_after_native": true,
+      "project_files_unchanged": true,
+      "seed_database_exact": true,
+      "seed_summary_row_exact_after_native": true,
+      "seed_transcript_exact": true,
+      "settings_sentinel": true
+    }
+  },
+  "status": "passed"
+}

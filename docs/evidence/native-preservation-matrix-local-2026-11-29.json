@@ -1,0 +1,360 @@
+{
+  "agy_sha256": "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48",
+  "attribution": "Native-created seed conversations preserved their native summary projection in every phase. Before the adapter fix, helper-created summaries were rewritten when AGY created/continued another native conversation. The native comparison showed that AGY stores the complete raw summary protobuf as the Jetbox entry value; the helper had written only workspace metadata. Supplying the native projection with exact trajectory/tracked-workspace identity prevented destructive normalization.",
+  "cases": {
+    "helper-seed_helper-target": {
+      "client_exact_retries": {
+        "seed": {
+          "error": null,
+          "returncode": 0,
+          "status": "already_exists"
+        },
+        "target": {
+          "error": null,
+          "returncode": 0,
+          "status": "already_exists"
+        }
+      },
+      "phases": {
+        "after_first_continuation": {
+          "database_sha256": "0945e0ff13518b541373b311035e00b042c487e748e94071ad458df7131408c1",
+          "jetbox_sha256": "785fb24a201524b5c3e0f9f3b96881bc3d9ef669bdc10cb012945bc3287a00f8",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "ecf8f45ee0e2a5f78b300405b99b544e75f23a3eab3ab1d2efd027194dea57e6"
+        },
+        "after_helper_retry": {
+          "database_sha256": "0945e0ff13518b541373b311035e00b042c487e748e94071ad458df7131408c1",
+          "jetbox_sha256": "b4af97bcad8c8d7b7b2f821c26cce07e1e864b82553d5317e14f92de8b7877f9",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "ecf8f45ee0e2a5f78b300405b99b544e75f23a3eab3ab1d2efd027194dea57e6"
+        },
+        "after_reopen": {
+          "database_sha256": "0945e0ff13518b541373b311035e00b042c487e748e94071ad458df7131408c1",
+          "jetbox_sha256": "b4af97bcad8c8d7b7b2f821c26cce07e1e864b82553d5317e14f92de8b7877f9",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "ecf8f45ee0e2a5f78b300405b99b544e75f23a3eab3ab1d2efd027194dea57e6"
+        },
+        "after_seed_creation": {
+          "database_sha256": "0945e0ff13518b541373b311035e00b042c487e748e94071ad458df7131408c1",
+          "jetbox_sha256": "7a54f2b8efb0573100a8270eb918a9ff1cd0c730b499e88fc70df8f4fdd7b1de",
+          "last_user_input_step_index": 0,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "ecf8f45ee0e2a5f78b300405b99b544e75f23a3eab3ab1d2efd027194dea57e6"
+        },
+        "after_seed_reopen_practical_check": {
+          "database_sha256": "39012aa3f8261965388880707e0318787ac3f18b175f71ad494220018218e458",
+          "jetbox_sha256": "cf0cf9ad29930ea84583f45b92da01cf1d61053f9119c57dd007face7b7839ed",
+          "last_user_input_step_index": 2,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 5,
+          "transcript_sha256": "dc7a2befc719e38052fd36a990bab536eae97df12efd61919a94175f64be8328"
+        },
+        "after_target_creation_or_import": {
+          "database_sha256": "0945e0ff13518b541373b311035e00b042c487e748e94071ad458df7131408c1",
+          "jetbox_sha256": "5dbb29dc5f038dd747318c06790de431f145bc893f320cdaa46c5654a4f7aae6",
+          "last_user_input_step_index": 0,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "ecf8f45ee0e2a5f78b300405b99b544e75f23a3eab3ab1d2efd027194dea57e6"
+        }
+      },
+      "practical": {
+        "client_retry_stable_identity": true,
+        "client_retry_status": "already_exists",
+        "listing_visible_before_seed_reopen": true,
+        "seed_reopen_response": "NATIVE_CERTIFICATION_REPLY\n",
+        "seed_reopen_returncode": 0
+      },
+      "seed_origin": "helper",
+      "target_origin": "helper"
+    },
+    "helper-seed_native-target": {
+      "client_exact_retries": {
+        "seed": {
+          "error": null,
+          "returncode": 0,
+          "status": "already_exists"
+        }
+      },
+      "phases": {
+        "after_first_continuation": {
+          "database_sha256": "5fb2282235d777d9b35cdba0bba40614b3850c0316c6978320fd8f7fff203bdd",
+          "jetbox_sha256": "062c0dcc8044b97e0962219ebb059502494f2a492f7c40dfd8ab7bf65e7e7e2c",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "b6d02f3757761dc7702ecfa38793d79aa96651ae66c35c5271c8faed63f0f874"
+        },
+        "after_helper_retry": {
+          "database_sha256": "5fb2282235d777d9b35cdba0bba40614b3850c0316c6978320fd8f7fff203bdd",
+          "jetbox_sha256": "60ba61278c3d1f4a9d5daee9a09305fc00ff253de6e113f5e6081d732aeb70f5",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "b6d02f3757761dc7702ecfa38793d79aa96651ae66c35c5271c8faed63f0f874"
+        },
+        "after_reopen": {
+          "database_sha256": "5fb2282235d777d9b35cdba0bba40614b3850c0316c6978320fd8f7fff203bdd",
+          "jetbox_sha256": "60ba61278c3d1f4a9d5daee9a09305fc00ff253de6e113f5e6081d732aeb70f5",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "b6d02f3757761dc7702ecfa38793d79aa96651ae66c35c5271c8faed63f0f874"
+        },
+        "after_seed_creation": {
+          "database_sha256": "5fb2282235d777d9b35cdba0bba40614b3850c0316c6978320fd8f7fff203bdd",
+          "jetbox_sha256": "b26a67d5eb1aa73ae1ad718d6f29fe799778ab50907416b3b6d438044b561747",
+          "last_user_input_step_index": 0,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "b6d02f3757761dc7702ecfa38793d79aa96651ae66c35c5271c8faed63f0f874"
+        },
+        "after_seed_reopen_practical_check": {
+          "database_sha256": "94a1fc624b29beb1311140f480329840ef93ec429bf5720de048084c96f75a7e",
+          "jetbox_sha256": "864a7ae1338519cfde6289839799b269ef866ad2edad2ac6b86703ab97f77a75",
+          "last_user_input_step_index": 2,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 5,
+          "transcript_sha256": "8d20922f4d531a1b4538629053a64445b005188b05b0c73baf109757c724c717"
+        },
+        "after_target_creation_or_import": {
+          "database_sha256": "5fb2282235d777d9b35cdba0bba40614b3850c0316c6978320fd8f7fff203bdd",
+          "jetbox_sha256": "9deea8c7066921d889fae1968995eb9a4991b84757bf1940dcb3aa7ceccad251",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "b6d02f3757761dc7702ecfa38793d79aa96651ae66c35c5271c8faed63f0f874"
+        }
+      },
+      "practical": {
+        "client_retry_stable_identity": true,
+        "client_retry_status": "already_exists",
+        "listing_visible_before_seed_reopen": true,
+        "seed_reopen_response": "NATIVE_CERTIFICATION_REPLY\n",
+        "seed_reopen_returncode": 0
+      },
+      "seed_origin": "helper",
+      "target_origin": "native"
+    },
+    "native-seed_helper-target": {
+      "client_exact_retries": {
+        "target": {
+          "error": null,
+          "returncode": 0,
+          "status": "already_exists"
+        }
+      },
+      "phases": {
+        "after_first_continuation": {
+          "database_sha256": "4489496c2e0e064b51846e2226f1d96160a9b4198f6ba1aac8bccd464584a0ce",
+          "jetbox_sha256": "c36dec635384184f1ea69f4f832442812216d694d9aef901c2e9004235c4a1bc",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "3861a4ff54c5c6bfb3b43a1f56b0aefa5f3438191c3d9a370e6be018cf594d15"
+        },
+        "after_helper_retry": {
+          "database_sha256": "4489496c2e0e064b51846e2226f1d96160a9b4198f6ba1aac8bccd464584a0ce",
+          "jetbox_sha256": "f93cfa630203b87ed9256ca01054dfcc6c7853cc869051752db1404fed410c6c",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "3861a4ff54c5c6bfb3b43a1f56b0aefa5f3438191c3d9a370e6be018cf594d15"
+        },
+        "after_reopen": {
+          "database_sha256": "4489496c2e0e064b51846e2226f1d96160a9b4198f6ba1aac8bccd464584a0ce",
+          "jetbox_sha256": "f93cfa630203b87ed9256ca01054dfcc6c7853cc869051752db1404fed410c6c",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "3861a4ff54c5c6bfb3b43a1f56b0aefa5f3438191c3d9a370e6be018cf594d15"
+        },
+        "after_seed_creation": {
+          "database_sha256": "4489496c2e0e064b51846e2226f1d96160a9b4198f6ba1aac8bccd464584a0ce",
+          "jetbox_sha256": "4fcf6582b8b946f7d7dba93f2bf49e035a6d63343950a9d5c7fd9f5fa6bc9879",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "3861a4ff54c5c6bfb3b43a1f56b0aefa5f3438191c3d9a370e6be018cf594d15"
+        },
+        "after_seed_reopen_practical_check": {
+          "database_sha256": "92b3c7b7d31480fd840651783c44fa9ed26635c852c6643c6c2a82a87dd62057",
+          "jetbox_sha256": "270b02411c06af1b7f793f80feadf33d534b50edcc4215b486cedbe3a44a1d44",
+          "last_user_input_step_index": 2,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 5,
+          "transcript_sha256": "a292031fbee96b2819edfa6fec17ae99ec03cb316a40d70cdaf8273f544b4bbb"
+        },
+        "after_target_creation_or_import": {
+          "database_sha256": "4489496c2e0e064b51846e2226f1d96160a9b4198f6ba1aac8bccd464584a0ce",
+          "jetbox_sha256": "4a5f1fc081de430f7bff42fc27cdec85af424342448a22b8ee430616aeb4feb6",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "3861a4ff54c5c6bfb3b43a1f56b0aefa5f3438191c3d9a370e6be018cf594d15"
+        }
+      },
+      "practical": {
+        "listing_visible_before_seed_reopen": true,
+        "seed_reopen_response": "NATIVE_CERTIFICATION_REPLY\n",
+        "seed_reopen_returncode": 0
+      },
+      "seed_origin": "native",
+      "target_origin": "helper"
+    },
+    "native-seed_native-target": {
+      "client_exact_retries": {},
+      "phases": {
+        "after_first_continuation": {
+          "database_sha256": "1db99586d6dfde4ec6667db040d5b89ba3270de629eea1c041a6e05ef0b2746c",
+          "jetbox_sha256": "69e0fa543aa4a1df6ee2044c4884956827e4b0d66627f96a2164d4bf5b3f4a77",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "5192b6d88ceeddcce18a22b8dbfeb0e3e2562fe4c340dda3a9402777f2cee9a2"
+        },
+        "after_helper_retry": {
+          "database_sha256": "1db99586d6dfde4ec6667db040d5b89ba3270de629eea1c041a6e05ef0b2746c",
+          "jetbox_sha256": "7ca4c8b81746ccf19779919d9130927590756219eedb22fd36fa010d22634442",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "5192b6d88ceeddcce18a22b8dbfeb0e3e2562fe4c340dda3a9402777f2cee9a2"
+        },
+        "after_reopen": {
+          "database_sha256": "1db99586d6dfde4ec6667db040d5b89ba3270de629eea1c041a6e05ef0b2746c",
+          "jetbox_sha256": "7ca4c8b81746ccf19779919d9130927590756219eedb22fd36fa010d22634442",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "5192b6d88ceeddcce18a22b8dbfeb0e3e2562fe4c340dda3a9402777f2cee9a2"
+        },
+        "after_seed_creation": {
+          "database_sha256": "1db99586d6dfde4ec6667db040d5b89ba3270de629eea1c041a6e05ef0b2746c",
+          "jetbox_sha256": "f103b2bc8b7b776b587a053250ee0f7a16a340bcfe00004233b743e6ad239b14",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "5192b6d88ceeddcce18a22b8dbfeb0e3e2562fe4c340dda3a9402777f2cee9a2"
+        },
+        "after_seed_reopen_practical_check": {
+          "database_sha256": "7b79359313550a0e1557d869e6253279ca0a82735c9eda0acaab2d1e94a64d88",
+          "jetbox_sha256": "a528bbca76edc49ce7f4f0ebf8a2e57d578583fc0c2f06e1dc45d3ea1553712f",
+          "last_user_input_step_index": 2,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 5,
+          "transcript_sha256": "89ff474b58e31807dcf2b760f404d6c2c095a39b97d9151133ca762f09edf850"
+        },
+        "after_target_creation_or_import": {
+          "database_sha256": "1db99586d6dfde4ec6667db040d5b89ba3270de629eea1c041a6e05ef0b2746c",
+          "jetbox_sha256": "d69113824873e3bfe1223395a685a9ec80b4996ada638ffa59a14d7cbdfc0e5c",
+          "last_user_input_step_index": -1,
+          "listing_seed_visible": true,
+          "summary_preview": "MATRIX_SEED_USER exact history",
+          "summary_raw_len": 419,
+          "summary_status": "CASCADE_RUN_STATUS_IDLE",
+          "summary_step_count": 2,
+          "transcript_sha256": "5192b6d88ceeddcce18a22b8dbfeb0e3e2562fe4c340dda3a9402777f2cee9a2"
+        }
+      },
+      "practical": {
+        "listing_visible_before_seed_reopen": true,
+        "seed_reopen_response": "NATIVE_CERTIFICATION_REPLY\n",
+        "seed_reopen_returncode": 0
+      },
+      "seed_origin": "native",
+      "target_origin": "native"
+    }
+  },
+  "date": "2026-11-29",
+  "evidence_label": "Diagnostic phase capture supporting the reviewed attribution. It is not a self-enforcing regression test; native-certification-local/cloud evidence enforces the repaired preservation condition.",
+  "harness": "scripts/native_preservation_matrix.py",
+  "helper_sha256": "699dcd4394f3d40e4e0e79c9d0a704901bbabf9a9b395fc3f0470b06d032a739",
+  "semantic_invariants": [
+    "unopened imported seed remains visible in agy conversations list",
+    "unopened imported seed can reopen and receive a native response",
+    "conversation database and display transcript bytes are preserved until the seed itself is reopened",
+    "summary preview remains the native first-line preview",
+    "summary step_count remains at least the imported prefix and raw_summary remains a nonempty native protobuf",
+    "exact retry through the real Go client returns already_exists with stable conversation identity",
+    "relational title is empty because native AGY derives the display label from the preview; helper-only titles are not asserted"
+  ],
+  "status": "diagnostic_capture",
+  "target": "controlled localhost Gemini-compatible provider; not Google-hosted-provider evidence"
+}

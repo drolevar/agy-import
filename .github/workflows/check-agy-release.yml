@@ -1,0 +1,38 @@
+name: check-agy-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Inspect and test without dispatching live AI maintenance
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: agy-release-maintenance-allocation
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - name: Inspect upstream release and dispatch at most one maintenance run
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python3 scripts/check_agy_release.py --dry-run
+          elif [ "${{ vars.MAINTENANCE_ENABLED }}" != "true" ]; then
+            echo 'MAINTENANCE_ENABLED is not true; live dispatch skipped'
+            python3 scripts/check_agy_release.py --dry-run
+          else
+            python3 scripts/check_agy_release.py
+          fi
