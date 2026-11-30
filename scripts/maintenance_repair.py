@@ -35,6 +35,9 @@ def main():
         print(json.dumps({'dispatch':False,'reason':'dispatch uncertainty '+resolution,'fingerprint':fingerprint,'resolution':resolution,'outcome':task.get('terminal_outcome')}))
         if resolution!='active':
             return 2 if resolution=='blocked' else 0
+        if changed:
+            state,blob=statestore.remote_state(repo)
+            task=state['tasks'].get(fingerprint)
     if fingerprint in state.get('blocked',{}):
         print(json.dumps({'dispatch':False,'blocked':True,'reason':state['blocked'][fingerprint].get('reason','previously blocked')}))
         return 2

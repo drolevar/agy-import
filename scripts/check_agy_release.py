@@ -295,6 +295,9 @@ def main():
         resolution,changed=resolve_uncertain_reservation(args.repository,state,fingerprint,dry_run=args.dry_run)
         if changed and use_remote and not args.dry_run:
             save_remote(args.repository,state,blob_sha,'Resolve uncertain maintenance dispatch')
+            if resolution=='active':
+                state,blob_sha=remote_state(args.repository)
+                task=state['tasks'].get(fingerprint,{})
         outcome=task.get('terminal_outcome')
         print(json.dumps({'action':'blocked' if resolution=='blocked' else 'none','reason':'dispatch uncertainty '+resolution,'fingerprint':fingerprint,'resolution':resolution,'outcome':outcome}))
         if resolution!='active':

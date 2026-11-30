@@ -32,12 +32,18 @@ class ControllerWorld:
         self.run_rows=[]
         self.run_rows_callback=None
         self.workflow_callback=None
+        self.strict_blob_precondition=False
+        self.blob_conflicts=[]
         self.pr={'number':7,'state':pr_state,'isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':head,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
 
     def remote_state(self,repo):
         return copy.deepcopy(self.state),'blob'+str(len(self.saves))
 
     def save_remote(self,repo,state,blob,message):
+        expected='blob'+str(len(self.saves))
+        if self.strict_blob_precondition and blob!=expected:
+            self.blob_conflicts.append((blob,expected,message))
+            return
         self.saves.append((copy.deepcopy(state),message))
         self.state=copy.deepcopy(state)
 
@@ -116,6 +122,7 @@ def run_detector(world,extraargv=()):
 class ControllerEntrypointIntegrationTest(unittest.TestCase):
     def test_repair_uncertainty_survives_detector_pr_bookkeeping_and_same_head_event(self):
         world=ControllerWorld(initial_state(attempts=1))
+        world.strict_blob_precondition=True
         world.workflow_callback=lambda args: cp('',1,'i/o timeout')
         def delayed_rows():
             return [] if world.run_list_calls==1 else [runrow(world.reservation_ids[-1])]
@@ -144,6 +151,7 @@ class ControllerEntrypointIntegrationTest(unittest.TestCase):
         self.assertEqual(len(world.reservation_ids),1)
         self.assertEqual(world.state['attempted'][FP]['count'],2)
         self.assertEqual(world.state['tasks'][FP]['reservation_id'],world.reservation_ids[0])
+        self.assertEqual(world.blob_conflicts,[])
         self.assertGreaterEqual(len(world.saves),saves_before)
 
     def test_final_initial_attempt_is_reconciled_before_exhaustion(self):
@@ -177,6 +185,7 @@ class ControllerEntrypointIntegrationTest(unittest.TestCase):
         state=initial_state(attempts=2,status='in_progress')
         state['tasks'][FP].update({'reservation_id':reservation,'active_repair':{'head_sha':HEAD,'attempt':2,'status':'dispatch_uncertain','triggers':['check-failure:e'],'reservation_id':reservation},'dispatch_uncertainty':{'reservation_id':reservation,'checks':1}})
         world=ControllerWorld(state)
+        world.strict_blob_precondition=True
         world.run_rows=[runrow(reservation,'queued')]
 
         code=run_repair(world)
@@ -188,6 +197,7 @@ class ControllerEntrypointIntegrationTest(unittest.TestCase):
         self.assertEqual(task['run_id'],RUN_ID)
         self.assertEqual(task['reservation_id'],reservation)
         self.assertEqual(world.state['attempted'][FP]['count'],2)
+        self.assertEqual(world.blob_conflicts,[])
 
     def test_failed_repair_completion_in_dry_run_has_zero_external_mutations(self):
         reservation='repair-'+FP+'-2-deadbeefcafe'
