@@ -103,6 +103,7 @@ jobs:
           probe_status=${PIPESTATUS[0]}
           set -e
           printf 'awf_probe_exit_status=%s\n' "$probe_status" > "$evidence/probe-exit-status.txt"
+          AWF_LOGS_DIR="$firewall/logs" bash "${RUNNER_TEMP}/gh-aw/actions/print_firewall_logs.sh" --rootless || true
           access_log="$firewall/logs/access.log"
           if [ "$probe_status" -eq 0 ]; then
             test -s "$access_log"

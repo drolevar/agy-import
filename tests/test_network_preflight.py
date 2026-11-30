@@ -52,6 +52,7 @@ class NetworkPreflightWorkflowTest(unittest.TestCase):
         self.assertNotIn('go test -race',text)
         self.assertIn('go build -trimpath',text)
         self.assertIn('./cmd/agy-import',text)
+        self.assertIn('print_firewall_logs.sh" --rootless',text)
         self.assertIn('redact_firewall_evidence.py',text)
         self.assertNotIn('\nJSON\n',text)
         self.assertIn('if: always()',text)
