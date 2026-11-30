@@ -19,6 +19,10 @@ class AgenticWorkflowLockTests(unittest.TestCase):
         following = lock[start:start + 300]
         self.assertIn("if: always() && steps.redact_secrets.outcome == 'success'", following)
 
+    def test_release_asset_redirect_host_is_allowed(self):
+        source = Path('.github/workflows/agy-maintenance.md').read_text()
+        self.assertIn('release-assets.githubusercontent.com', source)
+
 
 if __name__ == '__main__':
     unittest.main()

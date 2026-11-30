@@ -49,6 +49,7 @@ network:
     - github.com
     - api.github.com
     - objects.githubusercontent.com
+    - release-assets.githubusercontent.com
     - go
 tools:
   github:
