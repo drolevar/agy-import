@@ -49,8 +49,7 @@ network:
     - github.com
     - api.github.com
     - objects.githubusercontent.com
-    - proxy.golang.org
-    - sum.golang.org
+    - go
 tools:
   github:
     mode: gh-proxy
