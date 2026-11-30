@@ -12,6 +12,13 @@ class AgenticWorkflowLockTests(unittest.TestCase):
         self.assertGreaterEqual(len(set(refs)), 1)
         self.assertIn('"compiler_version":"v', lock)
 
+    def test_agent_summary_is_not_published_when_redaction_fails(self):
+        lock = Path('.github/workflows/agy-maintenance.lock.yml').read_text()
+        marker = '- name: Append agent step summary\n'
+        start = lock.index(marker)
+        following = lock[start:start + 300]
+        self.assertIn("if: always() && steps.redact_secrets.outcome == 'success'", following)
+
 
 if __name__ == '__main__':
     unittest.main()
