@@ -62,7 +62,7 @@ class DetectorRehearsal(unittest.TestCase):
     def test_retry_exhaustion_blocks_once(self):
         fp=TAG+':'+DIGEST
         identity={'tag':TAG,'version':TAG,'asset_digest':DIGEST}
-        state={**copy.deepcopy(detector.EMPTY),'attempted':{fp:{'count':3}},'tasks':{fp:{'status':'reserved','release':identity}}}
+        state={**copy.deepcopy(detector.EMPTY),'attempted':{fp:{'count':3}},'tasks':{fp:{'status':'failed','release':identity,'terminal_outcome':'agent_failure_no_pr'}}}
         code,out,save,gh=self.run_detector(state)
         self.assertEqual(code,2); self.assertIn('retry budget exhausted',out)
         self.assertFalse(any('workflow' in str(call.args[0]) for call in gh.call_args_list))

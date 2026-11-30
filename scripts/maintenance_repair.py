@@ -28,15 +28,16 @@ def main():
     state,blob=statestore.remote_state(repo)
     task=state['tasks'].get(fingerprint)
     if not task or 'release' not in task: return failclosed('fingerprint is not reserved in durable state')
-    if fingerprint in state.get('blocked',{}):
-        print(json.dumps({'dispatch':False,'blocked':True,'reason':state['blocked'][fingerprint].get('reason','previously blocked')}))
-        return 2
-    if task.get('status')=='dispatch_uncertain':
+    if statestore.has_uncertain_reservation(task):
         resolution,changed=statestore.resolve_uncertain_reservation(repo,state,fingerprint)
         if changed:
             statestore.save_remote(repo,state,blob,'Resolve uncertain repair dispatch')
-        print(json.dumps({'dispatch':False,'reason':'dispatch uncertainty '+resolution,'fingerprint':fingerprint,'resolution':resolution}))
-        return 2 if resolution=='blocked' else 0
+        print(json.dumps({'dispatch':False,'reason':'dispatch uncertainty '+resolution,'fingerprint':fingerprint,'resolution':resolution,'outcome':task.get('terminal_outcome')}))
+        if resolution!='active':
+            return 2 if resolution=='blocked' else 0
+    if fingerprint in state.get('blocked',{}):
+        print(json.dumps({'dispatch':False,'blocked':True,'reason':state['blocked'][fingerprint].get('reason','previously blocked')}))
+        return 2
     head=pr.get('headRefOid')
     trigger_head=os.environ.get('TRIGGER_HEAD_SHA') or head
     trigger_id=os.environ.get('TRIGGER_ID') or reason
@@ -76,6 +77,8 @@ def main():
         fresh_task=fresh.get('tasks',{}).get(fingerprint)
         if fresh_task and fresh_task.get('reservation_id')==reservation_id:
             runinfo,lookup_error=statestore.lookup_reservation_run(repo,reservation_id)
+            if statestore.terminal_already_recorded(fresh_task,runinfo):
+                return cp.returncode
             located=statestore.apply_dispatch_lookup(fresh_task,runinfo)
             if not located:
                 if statestore.definite_dispatch_rejection(cp):
