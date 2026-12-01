@@ -15,7 +15,7 @@ var errInvalidWire = errors.New("invalid protobuf wire data")
 
 const (
 	stepStatusDone          = 3
-	stepTypeUserInput       = 13
+	stepTypeUserInput       = 14
 	stepTypePlannerResponse = 15
 	modelGemini31Pro        = 1036
 	projectID               = "default-cli-project"
