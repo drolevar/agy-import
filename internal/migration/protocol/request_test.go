@@ -172,6 +172,19 @@ func TestDigestMatchesGoldenFixture(t *testing.T) {
 	}
 }
 
+func TestDigestNormalizesZeroValuePoliciesToDefaults(t *testing.T) {
+	zero := Request{
+		Operation: Operation{Mode: ModeClone, Direction: DirectionDesktopToCLI},
+		Source:    Source{ConversationID: "87e5375a-45a4-406a-872d-b383d7e99388"},
+	}
+	explicit := zero
+	explicit.Operation.ChildReferences = ChildReferencesRefuse
+	explicit.Operation.ArchivedConversations = ArchivedConversationsRefuse
+	if Digest(zero) != Digest(explicit) {
+		t.Fatalf("zero-value policy digest=%s explicit-default digest=%s", Digest(zero), Digest(explicit))
+	}
+}
+
 func TestDigestUsesEffectiveDefaultPolicies(t *testing.T) {
 	request := Request{
 		Operation: Operation{Mode: ModeClone, Direction: DirectionDesktopToCLI, ChildReferences: ChildReferencesRefuse, ArchivedConversations: ArchivedConversationsRefuse},

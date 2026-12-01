@@ -520,6 +520,14 @@ func validConversationID(value string) bool {
 }
 
 func Digest(request Request) string {
+	childReferences := request.Operation.ChildReferences
+	if childReferences == "" {
+		childReferences = ChildReferencesRefuse
+	}
+	archivedConversations := request.Operation.ArchivedConversations
+	if archivedConversations == "" {
+		archivedConversations = ArchivedConversationsRefuse
+	}
 	digest := sha256.New()
 	for _, token := range []string{
 		RequestVersion,
@@ -529,8 +537,8 @@ func Digest(request Request) string {
 		request.Target.Title,
 		request.Target.ProjectID,
 		request.Target.Workspace,
-		string(request.Operation.ChildReferences),
-		string(request.Operation.ArchivedConversations),
+		string(childReferences),
+		string(archivedConversations),
 		boolToken(request.Operation.StripThoughtSignatures),
 	} {
 		writeDigestToken(digest, token)

@@ -153,7 +153,7 @@ Defaulted policy fields digest as their effective values, not as absent values. 
 
 ## Result shape
 
-See [the result schema](../schema/migration-result-v1.schema.json). Every response uses version `agy-migration:result:1` and includes a status, operation ID when one was syntactically available, warnings, and a machine-readable verification object.
+See [the result schema](../schema/migration-result-v1.schema.json). Every response uses version `agy-migration:result:1` and includes a status, operation ID when one was syntactically available, warnings, and a machine-readable verification object. When no syntactically valid operation ID is available, `operation_id` is the empty string rather than omitting the field.
 
 Statuses:
 
