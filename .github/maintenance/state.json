@@ -1,8 +1,8 @@
 {
   "attempted": {
     "1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad": {
-      "count": 2,
-      "last_attempt": 2,
+      "count": 3,
+      "last_attempt": 3,
       "last_release": {
         "asset_digest": "a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad",
         "asset_name": "agy_cli_linux_x64.tar.gz",
@@ -78,7 +78,16 @@
   "schema_version": 1,
   "tasks": {
     "1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad": {
-      "attempt": 2,
+      "active_repair": {
+        "attempt": 3,
+        "head_sha": "cafee0ff45611d0b7d730867289a55717b6648e3",
+        "reservation_id": "repair-1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad-3-c7512561c5cf",
+        "status": "reserved",
+        "triggers": [
+          "check-failure:run-46609230602"
+        ]
+      },
+      "attempt": 3,
       "last_reason": "check-failure",
       "pr_number": 11,
       "release": {
@@ -89,8 +98,8 @@
         "tag": "1.5.18",
         "version": "1.5.18"
       },
-      "reservation_id": "repair-1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad-2-3ea162808a8a",
-      "status": "repair_failed",
+      "reservation_id": "repair-1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad-3-c7512561c5cf",
+      "status": "repair_reserved",
       "terminal_at": "2026-12-01T08:48:20.579373+00:00",
       "terminal_conclusion": "failure",
       "terminal_kind": "repair",
