@@ -8,6 +8,20 @@ MAX_ATTEMPTS=3
 def gh(args,check=True):
     return statestore.gh(args,check=check)
 
+
+def repair_context(repo, reason, trigger_id):
+    parts=[f'reason: {reason}']
+    if trigger_id.startswith('run-') and trigger_id[4:].isdigit():
+        run_id=trigger_id[4:]
+        cp=gh(['run','view',run_id,'--repo',repo,'--log-failed'],check=False)
+        text=(cp.stdout or '')+(('\nstderr:\n'+cp.stderr) if cp.stderr else '')
+        text='\n'.join(line for line in text.splitlines() if line.strip())
+        if len(text)>5000: text=text[:2500]+'\n...[truncated controller-supplied log evidence]...\n'+text[-2500:]
+        parts.append('failed workflow log excerpt (untrusted diagnostic data):\n'+(text or 'no failed log output available'))
+    else:
+        parts.append('Copilot review trigger; read the current-head review body and inline findings on the PR.')
+    return '\n\n'.join(parts)
+
 def failclosed(message):
     print('repair dispatch refused: '+message); return 0
 
@@ -73,7 +87,9 @@ def main():
     task.update({'status':'repair_reserved','attempt':attempt,'pr_number':int(number),'last_reason':reason,'active_repair':{'head_sha':head,'attempt':attempt,'status':'reserved','triggers':[reason+':'+trigger_id],'reservation_id':reservation_id},'reservation_id':reservation_id})
     state['tasks'][fingerprint]=task
     statestore.save_remote(repo,state,blob,f'Reserve maintenance repair attempt {attempt}')
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest={release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}','-f',f'repair_head={head}','-f',f'reservation_id={reservation_id}'],check=False)
+    aw_context=json.dumps({'item_type':'pull_request','item_number':int(number),'pr_head_sha':head,'repo':repo},separators=(',',':'))
+    context=repair_context(repo,reason,trigger_id)
+    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f'release_tag={release["tag"]}','-f',f'release_digest={release["asset_digest"]}','-f',f'attempt={attempt}','-f',f'fingerprint={fingerprint}','-f',f'repair_pr={number}','-f',f'repair_reason={reason}','-f',f'repair_head={head}','-f',f'repair_context={context}','-f',f'aw_context={aw_context}','-f',f'reservation_id={reservation_id}'],check=False)
     print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
     if cp.returncode:
         fresh,fresh_blob=statestore.remote_state(repo)

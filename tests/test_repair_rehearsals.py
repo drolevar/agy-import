@@ -43,6 +43,10 @@ class RepairRehearsal(unittest.TestCase):
         self.assertTrue(workflow)
         self.assertIn('repair_pr=7',workflow[0].args[0])
         self.assertIn('repair_head='+HEAD,workflow[0].args[0])
+        values=workflow[0].args[0]
+        aw=next(values[i+1] for i,v in enumerate(values[:-1]) if v=='-f' and values[i+1].startswith('aw_context=')).split('=',1)[1]
+        self.assertEqual(json.loads(aw),{'item_type':'pull_request','item_number':7,'pr_head_sha':HEAD,'repo':'drolevar/agy-import'})
+        self.assertTrue(any(v.startswith('repair_context=reason: copilot-review') for v in values))
 
     def test_retry_exhaustion_blocks_without_paid_dispatch(self):
         code,save,gh,state=self.run_repair(3)
@@ -88,13 +92,14 @@ class TrustedControllerConfigurationTest(unittest.TestCase):
         lock=(root/'.github/workflows/agy-maintenance.lock.yml').read_text()
         self.assertIn("if: vars.MAINTENANCE_ENABLED == 'true'",lock)
         source=(root/'.github/workflows/agy-maintenance.md').read_text()
-        for token in ('${{ inputs.repair_pr }}','${{ inputs.repair_reason }}','${{ inputs.repair_head }}'):
+        for token in ('${{ inputs.repair_pr }}','${{ inputs.repair_reason }}','${{ inputs.repair_head }}','${{ inputs.repair_context }}'):
             self.assertIn(token,source)
 
     def test_repair_dispatch_failure_clears_active_reservation(self):
         def fake_gh(args,check=True):
             pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':HEAD,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['run','view'] and '--log-failed' in args: return cp('controlled failing test output')
             if args[:2]==['workflow','run']: return cp('',1,'HTTP 422: validation failed')
             if args[:2]==['run','list']: return cp('[]')
             raise AssertionError(args)
@@ -115,6 +120,7 @@ class TrustedControllerConfigurationTest(unittest.TestCase):
         reservation={}
         def fake_gh(args,check=True):
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['run','view'] and '--log-failed' in args: return cp('controlled failing test output')
             if args[:2]==['workflow','run']:
                 for index,arg in enumerate(args):
                     if arg=='-f' and args[index+1].startswith('reservation_id='):
@@ -141,6 +147,7 @@ class TrustedControllerConfigurationTest(unittest.TestCase):
         pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':HEAD,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
         def fake_gh(args,check=True):
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['run','view'] and '--log-failed' in args: return cp('controlled failing test output')
             if args[:2]==['workflow','run']: return cp('',1,'i/o timeout')
             if args[:2]==['run','list']: return cp('',1,'temporary API failure')
             raise AssertionError(args)
