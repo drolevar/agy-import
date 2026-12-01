@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
           ref: main
           fetch-depth: 0
-      - name: Enable guarded squash auto-merge for trusted maintenance PRs
+      - name: Merge or defer guarded maintenance PRs
         env:
           GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -45,8 +45,21 @@ jobs:
           )"
           fi
           if [ -z "$number" ]; then echo 'workflow event is not associated with a PR'; exit 0; fi
+          snapshot="$(gh pr view "$number" --repo "$GH_REPO" --json state,baseRefOid,headRefName --jq '[.state,.baseRefOid,.headRefName] | @tsv')"
+          read -r state base branch <<<"$snapshot"
+          case "$state" in
+            MERGED|CLOSED) PR_NUMBER="$number" exec python3 scripts/maintenance_automerge.py ;;
+            OPEN) ;;
+            *) echo 'PR state could not be established' >&2; exit 1 ;;
+          esac
           git show origin/main:.github/maintenance/validate_pr_policy.py > "$RUNNER_TEMP/validate_pr_policy.py"
-          base="$(gh pr view "$number" --repo "$GH_REPO" --json baseRefOid --jq .baseRefOid)"
-          read -r head branch <<<"$(gh pr view "$number" --repo "$GH_REPO" --json headRefOid,headRefName --jq '[.headRefOid,.headRefName] | @tsv')"
-          git fetch origin "+refs/heads/${branch}:refs/remotes/maintenance/${number}"
+          fetch_status=0
+          git fetch origin "+refs/heads/${branch}:refs/remotes/maintenance/${number}" || fetch_status=$?
+          if [ "$fetch_status" -ne 0 ]; then
+            state="$(gh pr view "$number" --repo "$GH_REPO" --json state --jq .state)"
+            case "$state" in
+              MERGED|CLOSED) PR_NUMBER="$number" exec python3 scripts/maintenance_automerge.py ;;
+              *) exit "$fetch_status" ;;
+            esac
+          fi
           TRUSTED_POLICY="$RUNNER_TEMP/validate_pr_policy.py" PR_BASE="$base" PR_NUMBER="$number" python3 scripts/maintenance_automerge.py
