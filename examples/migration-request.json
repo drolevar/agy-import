@@ -1,0 +1,19 @@
+{
+  "version": "agy-migration:request:1",
+  "operation": {
+    "id": "01JTESTMIGRATION",
+    "mode": "move",
+    "direction": "cli_to_desktop",
+    "child_references": "detach",
+    "archived_conversations": "activate",
+    "strip_thought_signatures": true
+  },
+  "source": {
+    "conversation_id": "87e5375a-45a4-406a-872d-b383d7e99388"
+  },
+  "target": {
+    "title": "Migrated example",
+    "project_id": "92bff37b-ebc1-47df-808e-ff79143ca5fb",
+    "workspace": "/home/example/project"
+  }
+}

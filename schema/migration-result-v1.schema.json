@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/drolevar/agy-import/schema/migration-result-v1.schema.json",
+  "title": "agy-migration result v1",
+  "type": "object",
+  "required": ["version", "status", "operation_id", "warnings", "verification"],
+  "properties": {
+    "version": {"const": "agy-migration:result:1"},
+    "status": {"enum": ["cloned", "moved", "already_exists", "planned", "error"]},
+    "operation_id": {"type": "string"},
+    "conversation_id": {"type": "string"},
+    "workspace": {"type": "string"},
+    "database_path": {"type": "string"},
+    "annotation_path": {"type": "string"},
+    "brain_path": {"type": "string"},
+    "recovery_path": {"type": "string"},
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"type": "string"},
+          "message": {"type": "string"}
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "required": ["storage", "metadata", "artifacts", "native_resume"],
+      "properties": {
+        "storage": {"enum": ["passed", "failed", "not_run"]},
+        "metadata": {"enum": ["passed", "failed", "not_run"]},
+        "artifacts": {"enum": ["passed", "failed", "not_run"]},
+        "native_resume": {"const": "not_run"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "message", "outcome"],
+      "properties": {
+        "code": {"type": "string"},
+        "message": {"type": "string"},
+        "outcome": {"enum": ["not_started", "committed", "uncertain"]}
+      }
+    }
+  }
+}

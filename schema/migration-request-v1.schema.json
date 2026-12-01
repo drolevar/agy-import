@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/drolevar/agy-import/schema/migration-request-v1.schema.json",
+  "title": "agy-migration request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "operation", "source"],
+  "properties": {
+    "version": {"const": "agy-migration:request:1"},
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "mode", "direction"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+        },
+        "mode": {"enum": ["clone", "move"]},
+        "direction": {"enum": ["cli_to_desktop", "desktop_to_cli"]},
+        "child_references": {"enum": ["refuse", "detach"], "default": "refuse"},
+        "archived_conversations": {"enum": ["refuse", "activate"], "default": "refuse"},
+        "strip_thought_signatures": {"type": "boolean", "default": false}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conversation_id"],
+      "properties": {
+        "conversation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string", "maxLength": 4096},
+        "project_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+        },
+        "workspace": {"type": "string", "pattern": "^/.*$"}
+      }
+    }
+  }
+}
