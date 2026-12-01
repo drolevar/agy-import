@@ -74,7 +74,44 @@
       "version": "1.5.20"
     }
   },
-  "published": {},
+  "published": {
+    "1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad": {
+      "agy_build": {
+        "arch": "amd64",
+        "archive_name": "agy_cli_linux_x64.tar.gz",
+        "archive_sha256": "a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/46614411933",
+        "certification_note": "Controlled-provider native certification passed in cloud CI for the current PR test revision; this is synthetic localhost provider evidence, not Google-hosted provider evidence.",
+        "effective_binary_name": "antigravity",
+        "effective_binary_sha256": "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f",
+        "os": "linux",
+        "release_tag": "1.5.18",
+        "status": "certified",
+        "version": "1.5.18"
+      },
+      "commit_sha": "1fbc5305b0d93ec7c03ca27f7f791a11f8dbe791",
+      "helper_tag": "helper/v0.1.1",
+      "helper_version": "0.1.1"
+    },
+    "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
+      "agy_build": {
+        "arch": "amd64",
+        "archive_name": "agy_cli_linux_x64.tar.gz",
+        "archive_sha256": "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/46614411933",
+        "certification_note": "Controlled-provider native certification passed in cloud CI for the current PR test revision; this is synthetic localhost provider evidence, not Google-hosted provider evidence.",
+        "effective_binary_name": "antigravity",
+        "effective_binary_sha256": "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48",
+        "os": "linux",
+        "release_tag": "1.5.20",
+        "status": "certified",
+        "version": "1.5.20"
+      },
+      "commit_sha": "1fbc5305b0d93ec7c03ca27f7f791a11f8dbe791",
+      "helper_tag": "helper/v0.1.1",
+      "helper_version": "0.1.1"
+    }
+  },
   "schema_version": 1,
   "tasks": {
     "1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad": {
