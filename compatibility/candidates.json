@@ -12,6 +12,18 @@
       "effective_binary_sha256": "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48",
       "status": "observed-candidate",
       "notes": "Controlled-provider certification is required before promotion to certified-builds.json."
+    },
+    {
+      "version": "1.5.18",
+      "release_tag": "1.5.18",
+      "os": "linux",
+      "arch": "amd64",
+      "archive_name": "agy_cli_linux_x64.tar.gz",
+      "archive_sha256": "a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad",
+      "effective_binary_name": "antigravity",
+      "effective_binary_sha256": "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f",
+      "status": "observed-candidate",
+      "notes": "Controlled-provider certification is required before promotion to certified-builds.json."
     }
   ]
 }
