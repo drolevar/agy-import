@@ -54,6 +54,11 @@ class NetworkPreflightWorkflowTest(unittest.TestCase):
         self.assertIn('./cmd/agy-import',text)
         self.assertIn('print_firewall_logs.sh" --rootless',text)
         self.assertIn('redact_firewall_evidence.py',text)
+        self.assertNotIn('| tee "$evidence/awf-run.log"',text)
+        self.assertIn('> "$evidence/awf-run.log" 2>&1',text)
+        self.assertIn('probe_status=$?',text)
+        self.assertIn('id: redaction',text)
+        self.assertIn("steps.redaction.outcome == 'success'",text)
         self.assertNotIn('\nJSON\n',text)
         self.assertIn('if: always()',text)
         self.assertIn('maintenance-network-preflight-evidence',text)
@@ -66,6 +71,7 @@ class RedactFirewallEvidenceTest(unittest.TestCase):
             'CONNECT release-assets.githubusercontent.com:443\n'
             'GET https://release-assets.githubusercontent.com/path?token=secret-token&sig=secret-sig&x-amz-signature=secret-aws&safe=ok HTTP/1.1\n'
             'Authorization: Bearer secret-bearer\n'
+            'Authorization:Bearer secret-jwt-token\n'
             'CONNECT storage.googleapis.com:443\n'
         )
         redacted=redact_firewall_evidence.redact_text(sample)
@@ -76,7 +82,19 @@ class RedactFirewallEvidenceTest(unittest.TestCase):
         self.assertNotIn('secret-sig',redacted)
         self.assertNotIn('secret-aws',redacted)
         self.assertNotIn('secret-bearer',redacted)
+        self.assertNotIn('secret-jwt-token',redacted)
         self.assertIn('<redacted>',redacted)
+
+    def test_redaction_preserves_ordinary_paths_and_signal_diagnostics(self):
+        sample=(
+            '/modernc.org/token/@v/v1.1.0.zip\n'
+            'signal: killed\n'
+            'module auth failure\n'
+        )
+        redacted=redact_firewall_evidence.redact_text(sample)
+        self.assertIn('/modernc.org/token/@v/v1.1.0.zip',redacted)
+        self.assertIn('signal: killed',redacted)
+        self.assertIn('module auth failure',redacted)
 
     def test_redact_tree_processes_text_logs_in_place(self):
         with tempfile.TemporaryDirectory() as td:

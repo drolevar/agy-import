@@ -2,13 +2,7 @@
 import argparse, re, sys
 from pathlib import Path
 
-QUERY_SECRET=re.compile(r'''(?ix)
-\b(
-  token|access_token|sig|signature|credential|auth|
-  x-amz-signature|x-amz-credential|x-goog-signature
-=)
-[^&\s"']+
-''')
+QUERY_SECRET=re.compile(r"\b((?:token|access_token|sig|signature|credential|auth|x-amz-signature|x-amz-credential|x-goog-signature)=)[^&\s\"']+", re.I)
 BEARER=re.compile(r'(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}')
 BASIC=re.compile(r'(?i)\b(basic\s+)[A-Za-z0-9+/=-]{8,}')
 GITHUB_TOKEN=re.compile(r'\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}\b')

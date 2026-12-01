@@ -99,8 +99,8 @@ jobs:
                 printf "gocache=%s\n" "$GOCACHE"
                 printf "commands=curl sha256sum go-mod-download go-test go-build\n"
               } > /tmp/gh-aw/preflight/evidence/probe-facts.txt
-            ' 2>&1 | tee "$evidence/awf-run.log"
-          probe_status=${PIPESTATUS[0]}
+            ' > "$evidence/awf-run.log" 2>&1
+          probe_status=$?
           set -e
           printf 'awf_probe_exit_status=%s\n' "$probe_status" > "$evidence/probe-exit-status.txt"
           AWF_LOGS_DIR="$firewall/logs" bash "${RUNNER_TEMP}/gh-aw/actions/print_firewall_logs.sh" --rootless || true
@@ -112,6 +112,7 @@ jobs:
           fi
           exit "$probe_status"
       - name: Redact firewall and probe evidence
+        id: redaction
         if: always()
         run: |
           set -euo pipefail
@@ -121,7 +122,7 @@ jobs:
             fi
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
+        if: always() && steps.redaction.outcome == 'success'
         with:
           name: maintenance-network-preflight-evidence
           path: |
