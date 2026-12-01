@@ -53,6 +53,7 @@ class ControllerWorld:
         if args[:2]==['pr','list']:
             rows=[{'number':7,'title':'maintenance','body':'agy-maintenance-fingerprint:'+FP,'headRefName':'maintenance/agy-x'}] if self.pr.get('state')=='OPEN' else []
             return cp(json.dumps(rows))
+        if args[:2]==['run','view'] and '--log-failed' in args: return cp('controlled failing test output')
         if args[:2]==['workflow','run']:
             self.workflow_calls.append(list(args))
             for index,arg in enumerate(args):

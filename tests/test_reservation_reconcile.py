@@ -40,6 +40,7 @@ class ReservationReconcileTest(unittest.TestCase):
         pr={'number':7,'state':'OPEN','isDraft':False,'baseRefName':'main','headRefName':'maintenance/agy-x','headRefOid':head,'headRepository':{'name':'agy-import'},'headRepositoryOwner':{'login':'drolevar'},'body':'agy-maintenance-fingerprint:'+FP}
         def fake_repair_gh(args,check=True):
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['run','view'] and '--log-failed' in args: return cp('controlled failing test output')
             if args[:2]==['workflow','run']: return cp()
             raise AssertionError(args)
         env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':'check-failure','TRIGGER_HEAD_SHA':head,'TRIGGER_ID':'run-1'}
@@ -90,6 +91,7 @@ class ReservationReconcileTest(unittest.TestCase):
         calls={'workflow':0}
         def fake_gh(args,check=True):
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[:2]==['run','view'] and '--log-failed' in args: return cp('controlled failing test output')
             if args[:2]==['workflow','run']:
                 calls['workflow']+=1
                 return cp()
