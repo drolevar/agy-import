@@ -93,6 +93,13 @@
       "schema_valid": true,
       "parser_valid": true,
       "note": "Linux path bytes may contain newlines; the protocol constraint is that the path is absolute."
+    },
+    {
+      "name": "embedded NUL workspace",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"workspace\":\"/tmp/\\u0000project\"}}",
+      "schema_valid": false,
+      "parser_valid": false,
+      "note": "Linux pathnames cannot contain NUL; embedded newlines remain valid."
     }
   ]
 }

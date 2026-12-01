@@ -69,7 +69,7 @@ Example:
 | `target` | Optional object containing only `title`, `project_id`, and `workspace` |
 | `target.title` | Optional destination display title, at most 4096 bytes |
 | `target.project_id` | Optional safe project identifier; 1-128 ASCII letters, digits, `.`, `_`, `:`, or `-`, beginning with a letter or digit |
-| `target.workspace` | Optional absolute Linux path used as an explicit workspace override |
+| `target.workspace` | Optional absolute Linux path used as an explicit workspace override; embedded NUL is invalid |
 
 The target object may be omitted when no override is needed. Within a present target object, `project_id` and `workspace` must be omitted rather than explicitly empty; an explicitly empty string is invalid for either field. Omitted optional strings digest as empty strings. No Unicode normalization, whitespace rewriting, path canonicalization, or JSON escaping is applied to digest tokens.
 

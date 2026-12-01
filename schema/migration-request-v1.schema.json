@@ -42,7 +42,7 @@
           "description": "JSON Schema maxLength counts characters. Implementations additionally reject titles longer than 4096 UTF-8 bytes."
         },
         "project_id": {"$ref": "#/$defs/safeToken"},
-        "workspace": {"type": "string", "pattern": "^/"}
+        "workspace": {"type": "string", "pattern": "^/", "not": {"pattern": "[\\x00]"}}
       }
     }
   },

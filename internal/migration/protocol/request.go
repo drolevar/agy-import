@@ -481,6 +481,9 @@ func decodeTarget(object map[string]any) (Target, error) {
 	if _, exists := object["workspace"]; exists && target.Workspace == "" {
 		return Target{}, errors.New("target.workspace must be omitted or nonempty")
 	}
+	if strings.IndexByte(target.Workspace, 0) >= 0 {
+		return Target{}, errors.New("target.workspace must not contain NUL")
+	}
 	if target.Workspace != "" && !strings.HasPrefix(target.Workspace, "/") {
 		return Target{}, errors.New("target.workspace must be an absolute Linux path")
 	}

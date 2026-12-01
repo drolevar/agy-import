@@ -127,7 +127,7 @@ Retries must retain original identity and preserve unrelated data.
 
 ## Source-stability fingerprint
 
-SQLite online backup produces a consistent committed snapshot. It does not freeze subsequent source writes or synchronize annotation and brain artifacts. The executor therefore records a source-stability fingerprint before transformation and compares it before retirement.
+SQLite online backup produces a consistent committed snapshot. It does not freeze subsequent source writes or synchronize annotation and brain artifacts. The executor therefore derives the baseline database fingerprint from the exact unmodified SQLite backup selected for transformation. It derives annotation and brain hashes from the exact staged source bytes selected for migration. The executor persists that baseline without replacing it with a later live-source fingerprint, and compares fresh source state against it before destination publication and before source retirement.
 
 The fingerprint covers:
 
@@ -153,13 +153,14 @@ The existing import helper's file-atomic write pattern is not sufficient for mig
 1. Stage files or directories on the same filesystem as the destination parent.
 2. Write and flush file contents.
 3. `fsync` every staged file.
-4. Publish with a no-replace operation:
+4. For directory payloads, `fsync` every staged directory bottom-up, including the staged tree root, before publishing the root.
+5. Publish with a no-replace operation:
    - use Linux `renameat2(..., RENAME_NOREPLACE)` where atomic rename is appropriate;
    - a hardlink-plus-unlink pattern is acceptable for regular files when atomic and no-replace;
    - plain `os.Rename` is not sufficient where an unrelated destination may already exist.
-5. `fsync` the containing destination directory after publication.
-6. Verify the published artifact from disk rather than trusting staging memory.
-7. Record `destination_verified` in the durable journal before any source retirement.
+6. `fsync` the containing destination directory after publication and before recording durable destination verification.
+7. Verify the published artifact from disk rather than trusting staging memory.
+8. Record `destination_verified` in the durable journal before any source retirement.
 
 Directory payloads such as brain trees are staged as complete sibling directories and published no-replace. The executor never merges into or replaces an unrelated existing directory.
 
