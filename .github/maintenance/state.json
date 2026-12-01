@@ -84,7 +84,8 @@
         "reservation_id": "repair-1.5.18:a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad-2-3ea162808a8a",
         "status": "reserved",
         "triggers": [
-          "check-failure:run-46609230602"
+          "check-failure:run-46609230602",
+          "check-failure:run-46609230514"
         ]
       },
       "attempt": 2,
