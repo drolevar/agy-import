@@ -1,0 +1,133 @@
+name: maintenance-network-preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Upstream AGY release tag whose archive is downloaded and hashed
+        required: true
+        default: '1.5.18'
+      release_digest:
+        description: Expected SHA-256 of the upstream linux x64 archive
+        required: true
+        default: 'a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad'
+      download_url:
+        description: Official upstream linux x64 release archive URL
+        required: true
+        default: 'https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.18/agy_cli_linux_x64.tar.gz'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintenance-network-preflight-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Deterministic AWF network probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: '1.27.4', cache: false}
+      - name: Setup Scripts
+        uses: github/gh-aw-actions/setup@53d0749e19424a918acd82b4d140264ce48f2f14 # v1.2.2
+        with:
+          destination: ${{ runner.temp }}/gh-aw/actions
+          job-name: ${{ github.job }}
+      - name: Install AWF binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+        run: bash "${RUNNER_TEMP}/gh-aw/actions/install_awf_binary.sh" v0.29.11 --rootless
+      - name: Run deterministic network probe through AWF
+        env:
+          PROBE_RELEASE_TAG: ${{ inputs.release_tag }}
+          PROBE_RELEASE_DIGEST: ${{ inputs.release_digest }}
+          PROBE_RELEASE_URL: ${{ inputs.download_url }}
+        run: |
+          set -euo pipefail
+          evidence=/tmp/gh-aw/preflight/evidence
+          firewall=/tmp/gh-aw/preflight/firewall
+          mkdir -p "$evidence" "$firewall/logs" "$firewall/audit"
+          cat > "$evidence/awf-config.json" <<'JSON'
+          {"$schema":"https://github.com/github/gh-aw-firewall/releases/download/v0.29.11/awf-config.schema.json","network":{"allowDomains":["api.github.com","github.com","go.dev","golang.org","goproxy.io","objects.githubusercontent.com","pkg.go.dev","proxy.golang.org","release-assets.githubusercontent.com","storage.googleapis.com","sum.golang.org"],"isolation":true},"container":{"imageTag":"0.29.11,squid=sha256:861739ecf924dd2db5e5fb652db2ad82aaafd1615623297ddabc8f41a36b2847,agent=sha256:8774a73c351395b41d2ad0af4ddb4689007c67de3cd08bd9f43bb8a0e300690e,agent-act=sha256:ab786b54e96f95204366fdf195f80758e14891ebb17afe9e2ddc8d98555ebb46,api-proxy=sha256:88d2d0e315a504d93fd4fb8847fd0f6b7f4469f41a6fc6047b3dc9654c56ab2c,cli-proxy=sha256:97782bc0d8ff7f80f19ae2fdc5e1668517aa732a6fa077e64b8d3919238496d2","agentTimeout":30},"logging":{"proxyLogsDir":"/tmp/gh-aw/preflight/firewall/logs","auditDir":"/tmp/gh-aw/preflight/firewall/audit"}}
+          JSON
+          host_goroot="$(go env GOROOT)"
+          tool_cache="${RUNNER_TOOL_CACHE:?RUNNER_TOOL_CACHE must be set}"
+          test -d "$host_goroot"
+          tool_cache_mount=""
+          if [ -d "$tool_cache" ] && [[ "$tool_cache" != /opt/* ]]; then
+            tool_cache_mount="$tool_cache:$tool_cache:ro"
+          fi
+          set +e
+          awf --config "$evidence/awf-config.json" \
+            --container-workdir "$GITHUB_WORKSPACE" \
+            --mount "/tmp/gh-aw:/tmp/gh-aw:rw" \
+            ${tool_cache_mount:+--mount "$tool_cache_mount"} \
+            --env "PROBE_RELEASE_TAG=$PROBE_RELEASE_TAG" \
+            --env "PROBE_RELEASE_DIGEST=$PROBE_RELEASE_DIGEST" \
+            --env "PROBE_RELEASE_URL=$PROBE_RELEASE_URL" \
+            --env "HOST_GOROOT=$host_goroot" \
+            --log-level info \
+            --diagnostic-logs \
+            -- /bin/bash -c '
+              set -euo pipefail
+              export PATH="${HOST_GOROOT}/bin:${PATH}"
+              probe_tmp="$(mktemp -d /tmp/gh-aw/preflight/probe.XXXXXX)"
+              export GOMODCACHE="$(mktemp -d /tmp/gh-aw/preflight/gomodcache.XXXXXX)"
+              export GOCACHE="$(mktemp -d /tmp/gh-aw/preflight/gocache.XXXXXX)"
+              archive="$probe_tmp/agy_cli_linux_x64.tar.gz"
+              curl -fsSL "$PROBE_RELEASE_URL" -o "$archive"
+              printf "%s  %s\n" "$PROBE_RELEASE_DIGEST" "$archive" | sha256sum -c -
+              actual_digest="$(sha256sum "$archive" | awk "{print \$1}")"
+              go version
+              go env GOMODCACHE GOCACHE GOPROXY
+              go mod download
+              CGO_ENABLED=0 go test -shuffle=on -timeout=5m ./cmd/... ./internal/...
+              CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$probe_tmp/agy-import" ./cmd/agy-import
+              test -x "$probe_tmp/agy-import"
+              {
+                printf "release_tag=%s\n" "$PROBE_RELEASE_TAG"
+                printf "expected_archive_sha256=%s\n" "$PROBE_RELEASE_DIGEST"
+                printf "actual_archive_sha256=%s\n" "$actual_digest"
+                printf "go_version=%s\n" "$(go version)"
+                printf "gomodcache=%s\n" "$GOMODCACHE"
+                printf "gocache=%s\n" "$GOCACHE"
+                printf "commands=curl sha256sum go-mod-download go-test go-build\n"
+              } > /tmp/gh-aw/preflight/evidence/probe-facts.txt
+            ' > "$evidence/awf-run.log" 2>&1
+          probe_status=$?
+          set -e
+          printf 'awf_probe_exit_status=%s\n' "$probe_status" > "$evidence/probe-exit-status.txt"
+          AWF_LOGS_DIR="$firewall/logs" bash "${RUNNER_TEMP}/gh-aw/actions/print_firewall_logs.sh" --rootless || true
+          access_log="$firewall/logs/access.log"
+          if [ "$probe_status" -eq 0 ]; then
+            test -s "$access_log"
+            grep -qi 'release-assets\.githubusercontent\.com' "$access_log"
+            grep -qi 'storage\.googleapis\.com' "$access_log"
+          fi
+          exit "$probe_status"
+      - name: Redact firewall and probe evidence
+        id: redaction
+        if: always()
+        run: |
+          set -euo pipefail
+          for root in /tmp/gh-aw/preflight/evidence /tmp/gh-aw/preflight/firewall; do
+            if [ -d "$root" ]; then
+              python3 scripts/redact_firewall_evidence.py "$root"
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && steps.redaction.outcome == 'success'
+        with:
+          name: maintenance-network-preflight-evidence
+          path: |
+            /tmp/gh-aw/preflight/evidence
+            /tmp/gh-aw/preflight/firewall/logs
+            /tmp/gh-aw/preflight/firewall/audit
+          if-no-files-found: ignore
+          retention-days: 30

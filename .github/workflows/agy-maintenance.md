@@ -50,8 +50,7 @@ network:
     - api.github.com
     - objects.githubusercontent.com
     - release-assets.githubusercontent.com
-    - proxy.golang.org
-    - sum.golang.org
+    - go
 tools:
   github:
     mode: gh-proxy
