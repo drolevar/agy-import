@@ -71,7 +71,7 @@ Example:
 | `target.project_id` | Optional safe project identifier; 1-128 ASCII letters, digits, `.`, `_`, `:`, or `-`, beginning with a letter or digit |
 | `target.workspace` | Optional absolute Linux path used as an explicit workspace override |
 
-The target object may be omitted when no override is needed. Omitted optional strings digest as empty strings. No Unicode normalization, whitespace rewriting, path canonicalization, or JSON escaping is applied to digest tokens.
+The target object may be omitted when no override is needed. Within a present target object, `project_id` and `workspace` must be omitted rather than explicitly empty; an explicitly empty string is invalid for either field. Omitted optional strings digest as empty strings. No Unicode normalization, whitespace rewriting, path canonicalization, or JSON escaping is applied to digest tokens.
 
 ## Operation identity
 
@@ -113,14 +113,14 @@ Explicit `clone + refuse` is valid and means “clone only if no child reference
 
 ## Archived-conversation policy
 
-Desktop archive state is not portable to CLI because CLI has no equivalent archive representation. For this protocol, a Desktop source is archived when its annotation pbtxt has `archived:true` (`ConversationAnnotations` field 4). A missing annotation or a present false/absent field is not archived, though missing or malformed annotation metadata can still fail separate compatibility/visibility validation. The effective policy is normalized before validation, journaling, and hashing.
+The reviewed evidence does not establish a portable CLI representation for Desktop archive state. Migration v1 therefore treats archive activation as an explicit migration policy rather than a lossless state round-trip. For this protocol, a Desktop source is archived when its annotation pbtxt has `archived:true` (`ConversationAnnotations` field 4). A missing annotation or a present false/absent field is not archived, though missing or malformed annotation metadata can still fail separate compatibility/visibility validation. The effective policy is normalized before validation, journaling, and hashing.
 
 | Value | Behavior |
 | --- | --- |
 | `refuse` | Default. An archived Desktop source fails before mutation with `archived_conversation`. |
 | `activate` | Permits migration of an archived Desktop source and makes the destination visible/unarchived. Emits `archive_state_activated`. |
 
-CLI→Desktop migration normally creates visible/unarchived Desktop annotation metadata because CLI has no archived source state. This is not a claim that archive state round-trips losslessly.
+CLI→Desktop migration normally creates visible/unarchived Desktop annotation metadata because the reviewed evidence does not establish an archived CLI source state. This is not a claim that archive state round-trips losslessly.
 
 ## Thought-signature escape hatch
 

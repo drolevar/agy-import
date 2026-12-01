@@ -1,0 +1,148 @@
+{
+  "cases": [
+    {
+      "name": "error status includes structured error",
+      "document": {
+        "version": "agy-migration:result:1",
+        "status": "error",
+        "operation_id": "op-1",
+        "warnings": [],
+        "verification": {
+          "storage": "not_run",
+          "metadata": "not_run",
+          "artifacts": "not_run",
+          "native_resume": "not_run"
+        },
+        "error": {
+          "code": "invalid_request",
+          "message": "bad request",
+          "outcome": "not_started"
+        }
+      },
+      "schema_valid": true
+    },
+    {
+      "name": "error status requires structured error",
+      "document": {
+        "version": "agy-migration:result:1",
+        "status": "error",
+        "operation_id": "op-1",
+        "warnings": [],
+        "verification": {
+          "storage": "not_run",
+          "metadata": "not_run",
+          "artifacts": "not_run",
+          "native_resume": "not_run"
+        }
+      },
+      "schema_valid": false,
+      "note": "A caller cannot assess retry safety without code/message/outcome."
+    },
+    {
+      "name": "non-error status without error object",
+      "document": {
+        "version": "agy-migration:result:1",
+        "status": "cloned",
+        "operation_id": "op-1",
+        "warnings": [],
+        "verification": {
+          "storage": "not_run",
+          "metadata": "not_run",
+          "artifacts": "not_run",
+          "native_resume": "not_run"
+        },
+        "conversation_id": "87e5375a-45a4-406a-872d-b383d7e99388"
+      },
+      "schema_valid": true
+    },
+    {
+      "name": "unknown warning code remains additive",
+      "document": {
+        "version": "agy-migration:result:1",
+        "status": "error",
+        "operation_id": "op-1",
+        "warnings": [
+          {
+            "code": "future_warning",
+            "message": "future"
+          }
+        ],
+        "verification": {
+          "storage": "not_run",
+          "metadata": "not_run",
+          "artifacts": "not_run",
+          "native_resume": "not_run"
+        },
+        "error": {
+          "code": "invalid_request",
+          "message": "bad request",
+          "outcome": "not_started"
+        }
+      },
+      "schema_valid": true
+    },
+    {
+      "name": "additive top-level response field",
+      "document": {
+        "version": "agy-migration:result:1",
+        "status": "error",
+        "operation_id": "op-1",
+        "warnings": [],
+        "verification": {
+          "storage": "not_run",
+          "metadata": "not_run",
+          "artifacts": "not_run",
+          "native_resume": "not_run"
+        },
+        "future_field": true,
+        "error": {
+          "code": "invalid_request",
+          "message": "bad request",
+          "outcome": "not_started"
+        }
+      },
+      "schema_valid": true
+    },
+    {
+      "name": "error object requires outcome",
+      "document": {
+        "version": "agy-migration:result:1",
+        "status": "error",
+        "operation_id": "op-1",
+        "warnings": [],
+        "verification": {
+          "storage": "not_run",
+          "metadata": "not_run",
+          "artifacts": "not_run",
+          "native_resume": "not_run"
+        },
+        "error": {
+          "code": "invalid_request",
+          "message": "bad request"
+        }
+      },
+      "schema_valid": false
+    },
+    {
+      "name": "ordinary native resume cannot claim pass",
+      "document": {
+        "version": "agy-migration:result:1",
+        "status": "error",
+        "operation_id": "op-1",
+        "warnings": [],
+        "verification": {
+          "storage": "not_run",
+          "metadata": "not_run",
+          "artifacts": "not_run",
+          "native_resume": "passed"
+        },
+        "error": {
+          "code": "invalid_request",
+          "message": "bad request",
+          "outcome": "not_started"
+        }
+      },
+      "schema_valid": false
+    }
+  ]
+}

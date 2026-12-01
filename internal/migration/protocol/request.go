@@ -81,6 +81,9 @@ func ParseRequest(reader io.Reader) (Request, error) {
 	if len(data) > MaxRequestBytes {
 		return Request{}, errors.New("request exceeds the 1 MiB limit")
 	}
+	if !utf8.Valid(data) {
+		return Request{}, errors.New("request contains invalid UTF-8")
+	}
 	p := &parser{data: data}
 	value, err := p.value(0)
 	if err != nil {
@@ -240,7 +243,7 @@ func (p *parser) string() (string, error) {
 			if err := json.Unmarshal(raw, &value); err != nil {
 				return "", err
 			}
-			if !utf8.ValidString(value) || invalidSurrogateEscape(string(raw)) {
+			if !utf8.ValidString(value) || invalidSurrogateEscape(raw) {
 				return "", errors.New("request contains invalid Unicode")
 			}
 			return value, nil
@@ -257,21 +260,45 @@ func (p *parser) string() (string, error) {
 	return "", errors.New("unterminated string")
 }
 
-func invalidSurrogateEscape(raw string) bool {
-	for i := 0; i+5 < len(raw); i++ {
-		if raw[i] == '\\' && raw[i+1] == 'u' {
-			n, err := strconv.ParseUint(raw[i+2:i+6], 16, 32)
-			if err == nil && n >= 0xd800 && n <= 0xdfff {
-				if n >= 0xdc00 || i+11 >= len(raw) || raw[i+6] != '\\' || raw[i+7] != 'u' {
-					return true
-				}
-				m, err := strconv.ParseUint(raw[i+8:i+12], 16, 32)
-				if err != nil || m < 0xdc00 || m > 0xdfff {
-					return true
-				}
-				i += 11
-			}
+func invalidSurrogateEscape(raw []byte) bool {
+	if len(raw) < 2 {
+		return false
+	}
+	end := len(raw) - 1
+	for i := 1; i < end; i++ {
+		if raw[i] != '\\' {
+			continue
 		}
+		if i+1 >= end {
+			return false
+		}
+		if raw[i+1] != 'u' {
+			i++
+			continue
+		}
+		if i+6 > end {
+			return false
+		}
+		n, err := strconv.ParseUint(string(raw[i+2:i+6]), 16, 32)
+		if err != nil {
+			i += 5
+			continue
+		}
+		if n >= 0xdc00 && n <= 0xdfff {
+			return true
+		}
+		if n < 0xd800 || n > 0xdbff {
+			i += 5
+			continue
+		}
+		if i+12 > end || raw[i+6] != '\\' || raw[i+7] != 'u' {
+			return true
+		}
+		m, err := strconv.ParseUint(string(raw[i+8:i+12]), 16, 32)
+		if err != nil || m < 0xdc00 || m > 0xdfff {
+			return true
+		}
+		i += 11
 	}
 	return false
 }
@@ -442,11 +469,17 @@ func decodeTarget(object map[string]any) (Target, error) {
 	if target.ProjectID, err = optionalString(object, "project_id"); err != nil {
 		return Target{}, err
 	}
+	if _, exists := object["project_id"]; exists && target.ProjectID == "" {
+		return Target{}, errors.New("target.project_id must be omitted or nonempty")
+	}
 	if target.ProjectID != "" && !validProjectID(target.ProjectID) {
 		return Target{}, errors.New("target.project_id is invalid")
 	}
 	if target.Workspace, err = optionalString(object, "workspace"); err != nil {
 		return Target{}, err
+	}
+	if _, exists := object["workspace"]; exists && target.Workspace == "" {
+		return Target{}, errors.New("target.workspace must be omitted or nonempty")
 	}
 	if target.Workspace != "" && !strings.HasPrefix(target.Workspace, "/") {
 		return Target{}, errors.New("target.workspace must be an absolute Linux path")

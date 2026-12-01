@@ -129,6 +129,44 @@ func TestParseRequestRejectsInvalidUnicode(t *testing.T) {
 	}
 }
 
+func TestParseRequestRejectsRawInvalidUTF8(t *testing.T) {
+	input := `{"version":"agy-migration:request:1","operation":{"id":"op-1","mode":"clone","direction":"desktop_to_cli"},"source":{"conversation_id":"87e5375a-45a4-406a-872d-b383d7e99388"},"target":{"title":"` + string([]byte{0xff}) + `"}}`
+	_, err := ParseRequest(strings.NewReader(input))
+	if err == nil || !strings.Contains(err.Error(), "invalid UTF-8") {
+		t.Fatalf("expected invalid UTF-8 error, got %v", err)
+	}
+}
+
+func TestParseRequestAcceptsEscapedBackslashUAsLiteralText(t *testing.T) {
+	input := `{"version":"agy-migration:request:1","operation":{"id":"op-1","mode":"clone","direction":"desktop_to_cli"},"source":{"conversation_id":"87e5375a-45a4-406a-872d-b383d7e99388"},"target":{"title":"\\ud800"}}`
+	request, err := ParseRequest(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("ParseRequest rejected literal backslash-u text: %v", err)
+	}
+	if request.Target.Title != `\ud800` {
+		t.Fatalf("title=%q", request.Target.Title)
+	}
+}
+
+func TestParseRequestAcceptsEscapedSurrogatePair(t *testing.T) {
+	input := `{"version":"agy-migration:request:1","operation":{"id":"op-1","mode":"clone","direction":"desktop_to_cli"},"source":{"conversation_id":"87e5375a-45a4-406a-872d-b383d7e99388"},"target":{"title":"\uD83D\uDCBE"}}`
+	request, err := ParseRequest(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("ParseRequest rejected surrogate pair: %v", err)
+	}
+	if request.Target.Title != "💾" {
+		t.Fatalf("title=%q", request.Target.Title)
+	}
+}
+
+func TestParseRequestRejectsUnpairedLowSurrogate(t *testing.T) {
+	input := `{"version":"agy-migration:request:1","operation":{"id":"op-1","mode":"clone","direction":"desktop_to_cli"},"source":{"conversation_id":"87e5375a-45a4-406a-872d-b383d7e99388"},"target":{"title":"\uDC00"}}`
+	_, err := ParseRequest(strings.NewReader(input))
+	if err == nil || !strings.Contains(err.Error(), "invalid Unicode") {
+		t.Fatalf("expected invalid Unicode error, got %v", err)
+	}
+}
+
 func TestParseRequestRejectsNestedUnknownFields(t *testing.T) {
 	input := `{"version":"agy-migration:request:1","operation":{"id":"op-1","mode":"clone","direction":"desktop_to_cli","unexpected":true},"source":{"conversation_id":"87e5375a-45a4-406a-872d-b383d7e99388"}}`
 	_, err := ParseRequest(strings.NewReader(input))

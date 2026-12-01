@@ -1,0 +1,98 @@
+{
+  "cases": [
+    {
+      "name": "minimal valid request",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"}}",
+      "schema_valid": true,
+      "parser_valid": true
+    },
+    {
+      "name": "explicit default policies",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\",\"child_references\":\"refuse\",\"archived_conversations\":\"refuse\",\"strip_thought_signatures\":false},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"}}",
+      "schema_valid": true,
+      "parser_valid": true
+    },
+    {
+      "name": "explicit empty project override",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"project_id\":\"\"}}",
+      "schema_valid": false,
+      "parser_valid": false,
+      "note": "Omission, not an empty string, represents an absent override."
+    },
+    {
+      "name": "explicit empty workspace override",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"workspace\":\"\"}}",
+      "schema_valid": false,
+      "parser_valid": false,
+      "note": "Omission, not an empty string, represents an absent override."
+    },
+    {
+      "name": "unicode title runtime byte limit",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"title\":\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}}",
+      "schema_valid": true,
+      "parser_valid": false,
+      "note": "JSON Schema maxLength counts characters; the runtime contract additionally limits the title to 4096 UTF-8 bytes."
+    },
+    {
+      "name": "operation id trailing newline",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\\n\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"}}",
+      "schema_valid": false,
+      "parser_valid": false
+    },
+    {
+      "name": "project id trailing newline",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"project_id\":\"project-1\\n\"}}",
+      "schema_valid": false,
+      "parser_valid": false
+    },
+    {
+      "name": "literal backslash-u title",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"title\":\"\\\\ud800\"}}",
+      "schema_valid": true,
+      "parser_valid": true
+    },
+    {
+      "name": "escaped surrogate pair title",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"title\":\"\\ud83d\\udcbe\"}}",
+      "schema_valid": true,
+      "parser_valid": true
+    },
+    {
+      "name": "relative workspace",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"workspace\":\"relative/project\"}}",
+      "schema_valid": false,
+      "parser_valid": false
+    },
+    {
+      "name": "root workspace",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"workspace\":\"/\"}}",
+      "schema_valid": true,
+      "parser_valid": true
+    },
+    {
+      "name": "uppercase conversation id",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87E5375A-45A4-406A-872D-B383D7E99388\"}}",
+      "schema_valid": false,
+      "parser_valid": false
+    },
+    {
+      "name": "unknown top-level field",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"unexpected\":true}",
+      "schema_valid": false,
+      "parser_valid": false
+    },
+    {
+      "name": "conversation id trailing newline",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\\n\"}}",
+      "schema_valid": false,
+      "parser_valid": false
+    },
+    {
+      "name": "embedded newline workspace",
+      "request_json": "{\"version\":\"agy-migration:request:1\",\"operation\":{\"id\":\"op-1\",\"mode\":\"clone\",\"direction\":\"desktop_to_cli\"},\"source\":{\"conversation_id\":\"87e5375a-45a4-406a-872d-b383d7e99388\"},\"target\":{\"workspace\":\"/embedded\\nnewline\"}}",
+      "schema_valid": true,
+      "parser_valid": true,
+      "note": "Linux path bytes may contain newlines; the protocol constraint is that the path is absolute."
+    }
+  ]
+}

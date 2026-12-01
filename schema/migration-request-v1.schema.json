@@ -12,12 +12,7 @@
       "additionalProperties": false,
       "required": ["id", "mode", "direction"],
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
-        },
+        "id": {"$ref": "#/$defs/safeToken"},
         "mode": {"enum": ["clone", "move"]},
         "direction": {"enum": ["cli_to_desktop", "desktop_to_cli"]},
         "child_references": {"enum": ["refuse", "detach"], "default": "refuse"},
@@ -32,7 +27,8 @@
       "properties": {
         "conversation_id": {
           "type": "string",
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "not": {"pattern": "[\\r\\n]$"}
         }
       }
     },
@@ -40,15 +36,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "title": {"type": "string", "maxLength": 4096},
-        "project_id": {
+        "title": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+          "maxLength": 4096,
+          "description": "JSON Schema maxLength counts characters. Implementations additionally reject titles longer than 4096 UTF-8 bytes."
         },
-        "workspace": {"type": "string", "pattern": "^/.*$"}
+        "project_id": {"$ref": "#/$defs/safeToken"},
+        "workspace": {"type": "string", "pattern": "^/"}
       }
+    }
+  },
+  "$defs": {
+    "safeToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "not": {"pattern": "[\\r\\n]$"}
     }
   }
 }
