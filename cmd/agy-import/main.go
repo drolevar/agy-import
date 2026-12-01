@@ -12,7 +12,7 @@ import (
 	"github.com/drolevar/agy-import/internal/protocol"
 )
 
-const helperVersion = "0.1.0"
+const helperVersion = "0.1.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -23,7 +23,7 @@ func main() {
 	case "import":
 		os.Exit(runImport(os.Args[2:]))
 	case "capabilities":
-		writeJSON(os.Stdout, map[string]any{"protocol": protocol.Name, "protocol_version": protocol.Version, "helper_version": helperVersion, "capabilities": []string{"import", "dry-run"}, "certified_targets": []map[string]string{{"agy_version": antigravity.TargetVersion, "os": "linux", "arch": "amd64", "effective_binary_sha256": antigravity.TargetLinuxX64SHA256, "evidence": "controlled-provider-cloud"}}, "candidate_targets": []map[string]string{}})
+		writeJSON(os.Stdout, map[string]any{"protocol": protocol.Name, "protocol_version": protocol.Version, "helper_version": helperVersion, "capabilities": []string{"import", "dry-run"}, "certified_targets": certifiedTargets(), "candidate_targets": []map[string]string{}})
 		os.Exit(0)
 	case "doctor":
 		if err := antigravity.ValidateTarget(""); err != nil {
@@ -146,4 +146,12 @@ func errorPayload(operationID, code, message, outcome string) map[string]any {
 func writeJSON(stdout io.Writer, value any) {
 	data, _ := json.Marshal(value)
 	fmt.Fprintln(stdout, string(data))
+}
+
+func certifiedTargets() []map[string]string {
+	out := make([]map[string]string, 0, len(antigravity.Targets))
+	for _, t := range antigravity.Targets {
+		out = append(out, map[string]string{"agy_version": t.Version, "os": "linux", "arch": "amd64", "effective_binary_sha256": t.SHA256, "evidence": "controlled-provider-cloud"})
+	}
+	return out
 }

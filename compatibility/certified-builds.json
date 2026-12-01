@@ -13,6 +13,19 @@
       "status": "certified",
       "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/46279407421",
       "certification_note": "Controlled-provider native certification passed in cloud CI for the PR test revision; this is synthetic localhost provider evidence, not Google-hosted provider evidence."
+    },
+    {
+      "version": "1.5.18",
+      "release_tag": "1.5.18",
+      "os": "linux",
+      "arch": "amd64",
+      "archive_name": "agy_cli_linux_x64.tar.gz",
+      "archive_sha256": "a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad",
+      "effective_binary_name": "antigravity",
+      "effective_binary_sha256": "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f",
+      "status": "certified",
+      "certification_evidence": "Native controlled-provider certification run in the maintenance run for this PR (workflow run 46607718839); see PR body.",
+      "certification_note": "Synthetic localhost provider evidence, not Google-hosted provider evidence."
     }
   ]
 }

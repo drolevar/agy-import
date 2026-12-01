@@ -18,8 +18,16 @@ import (
 	"time"
 )
 
-const TargetLinuxX64SHA256 = "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48"
-const TargetVersion = "1.5.20"
+// Target is one exact certified AGY linux/amd64 build; no ranges are allowed.
+type Target struct {
+	Version string
+	SHA256  string
+}
+
+var Targets = []Target{
+	{Version: "1.5.20", SHA256: "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48"},
+	{Version: "1.5.18", SHA256: "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f"},
+}
 
 type ImportOptions struct {
 	OperationID string
@@ -433,14 +441,21 @@ func ValidateTarget(binary string) error {
 		return err
 	}
 	file.Close()
-	if hex.EncodeToString(hash.Sum(nil)) != TargetLinuxX64SHA256 {
-		return fmt.Errorf("effective agy executable digest is not the expected linux/amd64 1.5.20 digest")
+	digest := hex.EncodeToString(hash.Sum(nil))
+	var target *Target
+	for i := range Targets {
+		if Targets[i].SHA256 == digest {
+			target = &Targets[i]
+		}
+	}
+	if target == nil {
+		return fmt.Errorf("effective agy executable digest is not a certified linux/amd64 digest")
 	}
 	command := exec.Command(path, "--version")
 	command.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	output, err := command.CombinedOutput()
-	if err != nil || strings.TrimSpace(string(output)) != TargetVersion {
-		return fmt.Errorf("effective agy executable did not report exact expected version 1.5.20")
+	if err != nil || strings.TrimSpace(string(output)) != target.Version {
+		return fmt.Errorf("effective agy executable did not report exact expected version %s", target.Version)
 	}
 	return nil
 }
