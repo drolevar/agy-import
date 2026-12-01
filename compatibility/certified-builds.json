@@ -11,8 +11,8 @@
       "effective_binary_name": "antigravity",
       "effective_binary_sha256": "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48",
       "status": "certified",
-      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/46279407421",
-      "certification_note": "Controlled-provider native certification passed in cloud CI for the PR test revision; this is synthetic localhost provider evidence, not Google-hosted provider evidence."
+      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/46614411933",
+      "certification_note": "Controlled-provider native certification passed in cloud CI for the current PR test revision; this is synthetic localhost provider evidence, not Google-hosted provider evidence."
     },
     {
       "version": "1.5.18",
@@ -24,8 +24,8 @@
       "effective_binary_name": "antigravity",
       "effective_binary_sha256": "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f",
       "status": "certified",
-      "certification_evidence": "Native controlled-provider certification run in the maintenance run for this PR (workflow run 46607718839); see PR body.",
-      "certification_note": "Synthetic localhost provider evidence, not Google-hosted provider evidence."
+      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/46614411933",
+      "certification_note": "Controlled-provider native certification passed in cloud CI for the current PR test revision; this is synthetic localhost provider evidence, not Google-hosted provider evidence."
     }
   ]
 }
