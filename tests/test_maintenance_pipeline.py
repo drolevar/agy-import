@@ -483,6 +483,23 @@ class HeartbeatSequenceTest(unittest.TestCase):
         self.assertEqual(world.mutations,[])
         self.assertEqual(world.saves,[])
 
+    def test_legacy_certified_or_published_without_pr_reports_a_blocker(self):
+        for already_published in (False, True):
+            with self.subTest(already_published=already_published):
+                world=World()
+                world.prs.pop(18)
+                world.state['tasks'][fp(21)].pop('pr_number')
+                if already_published:
+                    world.state['published'][fp(21)]={'agy_build':build(21)}
+                with mock.patch.object(state_store,'is_certified_release',
+                                       return_value=not already_published,create=True), \
+                        mock.patch.object(state_store,'dispatch_initial') as dispatch:
+                    result=world.tick()
+                self.assertEqual(result['status'],'blocked')
+                self.assertIn('no recorded PR',result['reason'])
+                dispatch.assert_not_called()
+                self.assertEqual(world.state['attempted'][fp(21)]['count'],1)
+
     def test_dry_run_publication_reconciliation_preserves_active_slot(self):
         world=World(); world.adopt()
         world.prs[18].update({'state':'MERGED','mergeCommit':{'oid':MERGE}})

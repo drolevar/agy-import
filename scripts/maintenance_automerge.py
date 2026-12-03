@@ -2,6 +2,7 @@
 """Guarded auto-merge decision for trusted same-repository maintenance PRs."""
 import json, os, subprocess, sys
 REQUIRED_CHECKS={'maintenance-gate','test'}
+PENDING_CHECKS={'PENDING','QUEUED','IN_PROGRESS','WAITING','REQUESTED','EXPECTED',''}
 COPILOT='copilot-pull-request-reviewer[bot]'
 PR_FIELDS='id,number,state,isDraft,baseRefName,baseRefOid,headRefName,headRefOid,headRepository,headRepositoryOwner,statusCheckRollup,mergeStateStatus,mergeable,mergedAt,mergeCommit'
 DEFERRED_STATES={'BLOCKED','BEHIND','UNSTABLE'}
@@ -11,10 +12,17 @@ def gh(args,check=True):
     if check and cp.returncode: raise RuntimeError(cp.stderr or cp.stdout)
     return cp
 
+def check_status(item):
+    return (item.get('conclusion') or item.get('state') or item.get('status') or '').upper()
+
 def current_checks(pr):
     result={}
     indexed=list(enumerate(pr.get('statusCheckRollup',[])))
-    indexed.sort(key=lambda pair:(pair[1].get('startedAt') or pair[1].get('createdAt') or '',
+    # The rollup can omit queued-run timestamps. When order cannot be proven,
+    # surface that run as pending instead of accepting an older success.
+    indexed.sort(key=lambda pair:(check_status(pair[1]) in PENDING_CHECKS and
+                                  not (pair[1].get('startedAt') or pair[1].get('createdAt')),
+                                  pair[1].get('startedAt') or pair[1].get('createdAt') or '',
                                   pair[1].get('completedAt') or '',pair[0]))
     for _,item in indexed:
         name=item.get('name') or item.get('context') or ''
@@ -22,7 +30,7 @@ def current_checks(pr):
     return result
 
 def check_successes(pr):
-    return {name:(item.get('conclusion') or item.get('state') or item.get('status') or '').upper()
+    return {name:check_status(item)
             for name,item in current_checks(pr).items()}
 
 def review_decision(repo,number,head,reviews):
@@ -135,7 +143,7 @@ def merge_candidate(repo,number,policy,base,expected_head=None,allow_deferred=Tr
         matches=[v for k,v in checks.items() if k==required]
         if not matches: missing.append(required)
         elif not any(v in {'SUCCESS','NEUTRAL'} for v in matches): bad.append((required,matches))
-    pending=[(k,v) for k,v in checks.items() if v in {'PENDING','QUEUED','IN_PROGRESS','WAITING','EXPECTED',''}]
+    pending=[(k,v) for k,v in checks.items() if v in PENDING_CHECKS]
     failed=[(k,v) for k,v in checks.items() if v in {'FAILURE','ERROR','CANCELLED','TIMED_OUT','ACTION_REQUIRED'}]
     decision={'merge':False,'head':head,'copilot_current_approval':bool(approved),'current_changes_requested':len(requested),'missing_required_checks':missing,'bad_required_checks':bad,'pending_checks':pending,'failed_checks':failed,'actionable_review':actionable}
     print(json.dumps(decision,indent=2,sort_keys=True))
