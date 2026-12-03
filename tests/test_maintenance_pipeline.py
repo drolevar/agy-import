@@ -254,6 +254,32 @@ class HeartbeatSequenceTest(unittest.TestCase):
         self.assertEqual(world.mutations,[])
         self.assertEqual(world.merge_calls,[])
 
+    def test_commented_before_required_ci_gets_one_after_ci_review_request(self):
+        world=World(); world.review()
+        world.reviews[18][0]['submitted_at']='2026-12-03T11:00:00Z'
+        world.prs[18]['statusCheckRollup'][0]['completedAt']='2026-12-03T11:10:00Z'
+        world.prs[18]['statusCheckRollup'][1]['completedAt']='2026-12-03T11:20:00Z'
+        for _ in range(3):
+            self.assertEqual(world.tick()['status'],'awaiting_review')
+        review_requests=[m for m in world.mutations
+            if m[:2]==['api',f'repos/{REPO}/pulls/18/copilot-code-review']]
+        self.assertEqual(len(review_requests),1)
+        self.assertIn(HEAD21,world.state['tasks'][fp(21)]['review_requests'])
+        self.assertEqual(world.state['attempted'][fp(21)]['count'],1)
+        self.assertEqual(sum(m[:2]==['workflow','run'] for m in world.mutations),0)
+        self.assertEqual(world.merge_calls,[])
+
+    def test_commented_after_required_ci_does_not_request_automatic_rereview(self):
+        world=World(); world.review()
+        world.reviews[18][0]['submitted_at']='2026-12-03T12:00:00Z'
+        world.prs[18]['statusCheckRollup'][0]['completedAt']='2026-12-03T11:10:00Z'
+        world.prs[18]['statusCheckRollup'][1]['completedAt']='2026-12-03T11:20:00Z'
+        for _ in range(3):
+            self.assertEqual(world.tick()['status'],'awaiting_approval')
+        self.assertEqual(world.state['attempted'][fp(21)]['count'],1)
+        self.assertEqual(world.mutations,[])
+        self.assertEqual(world.merge_calls,[])
+
     def test_missing_review_is_requested_once_for_the_same_head(self):
         world=World()
         first=world.tick(); second=world.tick()

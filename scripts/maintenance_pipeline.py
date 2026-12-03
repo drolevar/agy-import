@@ -261,6 +261,20 @@ def reviews_for(repo, number):
     return api_pages(f'repos/{repo}/pulls/{number}/reviews?per_page=100')
 
 
+def review_predates_evidence(pr, review):
+    """One fresh review may be needed after an automatic pre-CI review."""
+    if not review or review.get('state') != 'COMMENTED' or not review.get('submitted_at'):
+        return False
+    try:
+        submitted = datetime.datetime.fromisoformat(review['submitted_at'].replace('Z', '+00:00'))
+        checks = automerge.current_checks(pr)
+        completed = [datetime.datetime.fromisoformat(checks[name]['completedAt'].replace('Z', '+00:00'))
+                     for name in automerge.REQUIRED_CHECKS]
+        return submitted < max(completed)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def check_state(pr):
     checks = automerge.check_successes(pr)
     missing = sorted(automerge.REQUIRED_CHECKS - checks.keys())
@@ -501,6 +515,8 @@ def tick(repo, dry_run=False):
                                         pr['headRefOid'], dry_run=dry_run)
         return {'status': 'review_repair', 'fingerprint': fp, 'result': result}
     if not approved or requested:
+        if not requested and review_predates_evidence(pr, latest):
+            return request_review(repo, fp, pr, state, blob, dry_run)
         return {'status': 'awaiting_approval', 'fingerprint': fp, 'head': pr['headRefOid']}
     state['tasks'][fp]['merge_intent'] = {'head': snapshot['head'], 'base': snapshot['main']}
     persist(repo, state, blob, 'Record exact reviewed maintenance merge intent', dry_run)

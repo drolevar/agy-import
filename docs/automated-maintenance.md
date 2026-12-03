@@ -45,6 +45,9 @@ not evidence that the complete release lifecycle has been commissioned.
    new head blocks explicitly. An ordinary `COMMENTED` review with no current,
    unresolved finding consumes no repair attempt and does not create a re-review
    loop. Superseded reviews and old-head checks are ignored.
+   If an automatic review finished before required CI evidence became available,
+   one persisted review request may refresh it after CI succeeds; repeated ticks
+   cannot request it again for that head.
 7. Routine agent changes remain confined to the existing allowlist. The agent
    cannot modify workflows, controllers, policy, the client API, or instructions.
    Trusted metadata checks require the next helper patch version, matching release
