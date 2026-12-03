@@ -264,6 +264,14 @@
     },
     "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b": {
       "attempt": 1,
+      "base_refreshes": {
+        "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8:96bc8497d88f65609a2c0486a2a9dc5071b6d453": {
+          "base": "96bc8497d88f65609a2c0486a2a9dc5071b6d453",
+          "checks": 0,
+          "head": "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8",
+          "status": "reserved"
+        }
+      },
       "pr_number": 19,
       "release": {
         "asset_digest": "20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b",
