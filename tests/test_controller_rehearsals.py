@@ -56,7 +56,7 @@ class DetectorRehearsal(unittest.TestCase):
         fp=TAG+':'+DIGEST
         state={**copy.deepcopy(detector.EMPTY),'attempted':{fp:{'count':1}},'tasks':{fp:{'status':'reserved','release':release_payload()}}}
         code,out,save,gh=self.run_detector(state,pr={'number':9,'title':'x','body':'agy-maintenance-fingerprint:'+fp,'headRefName':'agent/generated'})
-        self.assertEqual(code,0); self.assertIn('active maintenance PR exists',out)
+        self.assertEqual(code,0); self.assertIn('reservation unresolved',out)
         self.assertFalse(any('workflow' in str(call.args[0]) for call in gh.call_args_list))
 
     def test_retry_exhaustion_blocks_once(self):
@@ -73,7 +73,7 @@ class DetectorRehearsal(unittest.TestCase):
         state={**copy.deepcopy(detector.EMPTY),'attempted':{fp:{'count':1}},'tasks':{fp:{'status':'reserved','release':identity}}}
         code,out,save,gh=self.run_detector(state)
         self.assertEqual(code,0)
-        self.assertIn('active maintenance reservation exists',out)
+        self.assertIn('reservation unresolved',out)
         self.assertFalse(any('workflow' in str(call.args[0]) for call in gh.call_args_list))
 
     def test_dispatch_failure_transitions_reservation_out_of_active(self):
@@ -101,7 +101,7 @@ class DetectorRehearsal(unittest.TestCase):
         state={**copy.deepcopy(detector.EMPTY),'attempted':{fp:{'count':1}},'tasks':{fp:{'status':'dispatch_uncertain','release':identity,'reservation_id':'initial-'+fp+'-1-test','dispatch_uncertainty':{'reservation_id':'initial-'+fp+'-1-test','checks':1}}}}
         code,out,save,gh=self.run_detector(state)
         self.assertEqual(code,0)
-        self.assertIn('dispatch uncertainty',out)
+        self.assertIn('reservation unresolved',out)
         self.assertFalse(any(call.args and call.args[0][:2]==['workflow','run'] for call in gh.call_args_list))
         final=save.call_args.args[1]
         self.assertEqual(final['attempted'][fp]['count'],1)

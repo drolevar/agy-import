@@ -1,17 +1,23 @@
 name: Publish helper maintenance release
+run-name: "agy-release-reservation:${{ inputs.reservation_id }}"
 
+# The heartbeat reserves the exact merge commit before dispatch. Ordinary main
+# pushes do not allocate another certification/publication independently.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: Exact commit to recover/publish; defaults to the workflow commit
-        required: false
+        description: Exact merged commit already reserved by the maintenance controller
+        required: true
+        type: string
+      reservation_id:
+        description: Durable publication reservation; use the controller to allocate it
+        required: true
         type: string
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
 concurrency:
   group: agy-import-release-publication
@@ -19,31 +25,42 @@ concurrency:
 
 jobs:
   intent:
+    if: github.repository == 'drolevar/agy-import' && vars.AUTO_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
     outputs:
-      publish: ${{ steps.intent.outputs.publish }}
       version: ${{ steps.intent.outputs.version }}
       commit: ${{ steps.intent.outputs.commit }}
+      bundle_available: ${{ steps.intent.outputs.bundle_available }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ inputs.commit_sha || github.sha }}
+          ref: main
           fetch-depth: 0
       - id: intent
+        name: Validate and claim the persisted publication reservation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_COMMIT: ${{ inputs.commit_sha }}
+          RESERVATION: ${{ inputs.reservation_id }}
         run: |
-          commit="$(git rev-parse HEAD)"
-          publish="$(jq -r '.publish == true' release/intent.json)"
-          version="$(jq -r .helper_version release/intent.json)"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          python3 scripts/publication_lifecycle.py prepare \
+            --repo "$GITHUB_REPOSITORY" --commit "$TARGET_COMMIT" \
+            --reservation "$RESERVATION" --run-id "$GITHUB_RUN_ID"
+          git merge-base --is-ancestor "$TARGET_COMMIT" origin/main
 
   certify:
     needs: intent
-    if: github.repository == 'drolevar/agy-import' && needs.intent.outputs.publish == 'true'
+    if: needs.intent.outputs.bundle_available != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -51,16 +68,19 @@ jobs:
           ref: ${{ needs.intent.outputs.commit }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with: {go-version: '1.27.4', cache: false}
-      - name: Retest exact release commit and candidate native compatibility
+      - name: Retest and certify the exact release binary
         env:
+          TARGET_COMMIT: ${{ needs.intent.outputs.commit }}
           CERT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.intent.outputs.commit }}"
+          test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
+          export GITHUB_SHA="$TARGET_COMMIT"
           test -z "$(gofmt -l cmd internal)"
           go vet ./cmd/... ./internal/...
           go test -race -shuffle=on -timeout=5m ./cmd/... ./internal/...
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/agy-import" ./cmd/agy-import
+          python3 scripts/release_bundle.py version --helper "$RUNNER_TEMP/agy-import" --intent release/intent.json
           git clone --filter=blob:none https://github.com/drolevar/showagent.git "$RUNNER_TEMP/showagent-src"
           (cd "$RUNNER_TEMP/showagent-src" && git checkout 6a2756ac1556fdbb8ca8932c249bc57558287e7b && go build -o "$RUNNER_TEMP/showagent" ./cmd/showagent)
           mkdir -p "$RUNNER_TEMP/certification-evidence"
@@ -75,46 +95,63 @@ jobs:
             tar -xzf "$dir/archive.tgz" -C "$dir"
             binary="$dir/$(jq -r .effective_binary_name <<<"$candidate")"
             echo "$(jq -r .effective_binary_sha256 <<<"$candidate")  $binary" | sha256sum -c -
+            AGY_IMPORT_TEST_HELPER="$RUNNER_TEMP/agy-import" AGY_IMPORT_TEST_AGY="$binary" bash -c 'cd integration/clienthelper && go test -race -timeout=5m ./...'
             python3 scripts/native_certification.py "$RUNNER_TEMP/agy-import" "$binary" "$RUNNER_TEMP/native-certification-$version" "$RUNNER_TEMP/showagent" > "$RUNNER_TEMP/certification-evidence/agy-$version.json"
           done < <(jq -c '.candidates[]' compatibility/candidates.json)
           test "$count" -gt 0
           python3 scripts/validate_compatibility_evidence.py --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import"
+          python3 scripts/release_bundle.py create \
+            --helper "$RUNNER_TEMP/agy-import" --compatibility compatibility \
+            --evidence-dir "$RUNNER_TEMP/certification-evidence" --intent release/intent.json \
+            --commit "$TARGET_COMMIT" --repository "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --harness scripts/native_certification.py --assets-dir dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-bundle-${{ needs.intent.outputs.commit }}
+          path: dist
+          archive: true
+          if-no-files-found: error
+          retention-days: 90
 
   publish:
     needs: [intent, certify]
-    if: github.repository == 'drolevar/agy-import' && needs.intent.outputs.publish == 'true' && vars.AUTO_RELEASE_ENABLED == 'true'
+    if: always() && needs.intent.result == 'success' && (needs.certify.result == 'success' || needs.certify.result == 'skipped') && vars.AUTO_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ needs.intent.outputs.commit }}
+          ref: main
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with: {go-version: '1.27.4', cache: false}
-      - name: Build deterministic helper assets for exact commit
+      - name: Pin and restore the exact certified artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_COMMIT: ${{ needs.intent.outputs.commit }}
+          RESERVATION: ${{ inputs.reservation_id }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.intent.outputs.commit }}"
-          version="${{ needs.intent.outputs.version }}"
-          test "$(jq '.builds | length' compatibility/certified-builds.json)" -gt 0
-          mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/agy-import ./cmd/agy-import
-          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C dist -czf "dist/agy-import_${version}_linux_amd64.tar.gz" agy-import
-          rm -f dist/agy-import
-          (cd dist && sha256sum "agy-import_${version}_linux_amd64.tar.gz" > SHA256SUMS)
-          jq -n --arg version "$version" --arg sha "${{ needs.intent.outputs.commit }}" --slurpfile builds compatibility/certified-builds.json '{schema_version:1,helper_version:$version,commit_sha:$sha,certified_agy_builds:$builds[0].builds}' > dist/compatibility-manifest.json
-      - name: Publish retry-safe release
+          python3 scripts/publication_lifecycle.py pin \
+            --repo "$GITHUB_REPOSITORY" --commit "$TARGET_COMMIT" \
+            --reservation "$RESERVATION" --run-id "$GITHUB_RUN_ID"
+          python3 scripts/publication_lifecycle.py download \
+            --repo "$GITHUB_REPOSITORY" --commit "$TARGET_COMMIT" --assets-dir dist
+      - name: Publish or recover the frozen release bundle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RECORD_MAINTENANCE_STATE: 'true'
+          TARGET_COMMIT: ${{ needs.intent.outputs.commit }}
+          HELPER_VERSION: ${{ needs.intent.outputs.version }}
         run: |
-          version="${{ needs.intent.outputs.version }}"
+          set -euo pipefail
+          python3 scripts/release_bundle.py validate --assets-dir dist \
+            --commit "$TARGET_COMMIT" --tag "helper/v$HELPER_VERSION" --repository "$GITHUB_REPOSITORY"
+          git show "$TARGET_COMMIT:docs/release-notes/v$HELPER_VERSION.md" > "$RUNNER_TEMP/release-notes.md"
           python3 scripts/publish_release.py \
-            --repo "${{ github.repository }}" \
-            --tag "helper/v${version}" \
-            --commit "${{ needs.intent.outputs.commit }}" \
-            --assets-dir dist \
-            --notes "$(jq -r .notes release/intent.json)" \
-            --title "agy-import helper v${version}"
+            --repo "$GITHUB_REPOSITORY" --tag "helper/v$HELPER_VERSION" \
+            --commit "$TARGET_COMMIT" --assets-dir dist \
+            --notes "$RUNNER_TEMP/release-notes.md" --title "agy-import helper v$HELPER_VERSION"

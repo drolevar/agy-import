@@ -1,65 +1,50 @@
 name: maintenance-automerge
 
 on:
-  workflow_run:
-    workflows: ["maintenance-gate", "Helper and native certification"]
-    types: [completed]
   pull_request_review:
     types: [submitted]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  actions: read
+  pull-requests: read
 
+# Every trigger shares the same short controller lock. Child AI/release runs
+# execute separately; no controller waits while holding this slot.
 concurrency:
-  group: maintenance-automerge-${{ github.event.pull_request.number || github.run_id }}
+  group: agy-maintenance-controller
   cancel-in-progress: false
 
 jobs:
-  enable:
-    if: vars.MAINTENANCE_ENABLED == 'true' && (github.event_name == 'pull_request_review' || github.event.workflow_run.conclusion == 'success')
+  reconcile:
+    if: vars.MAINTENANCE_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           ref: main
           fetch-depth: 0
-      - name: Merge or defer guarded maintenance PRs
+      - name: Reconcile trusted maintenance queue
         env:
           GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RUN_JSON: ${{ toJSON(github.event.workflow_run.pull_requests) }}
-          REVIEW_PR_NUMBER: ${{ github.event.pull_request.number }}
+          MAINTENANCE_ENABLED: ${{ vars.MAINTENANCE_ENABLED }}
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+          REQUESTED_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          if [ -n "$REVIEW_PR_NUMBER" ] && [ "$REVIEW_PR_NUMBER" != "null" ]; then
-            number="$REVIEW_PR_NUMBER"
-          else
-            number="$(python3 - <<'PY'
-          import json, os
-          prs=json.loads(os.environ.get('RUN_JSON') or '[]')
-          print(prs[0]['number'] if prs else '')
-          PY
-          )"
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'GH_AW_GITHUB_TOKEN is not configured; no maintenance mutations'
+            exit 0
           fi
-          if [ -z "$number" ]; then echo 'workflow event is not associated with a PR'; exit 0; fi
-          snapshot="$(gh pr view "$number" --repo "$GH_REPO" --json state,baseRefOid,headRefName --jq '[.state,.baseRefOid,.headRefName] | @tsv')"
-          read -r state base branch <<<"$snapshot"
-          case "$state" in
-            MERGED|CLOSED) PR_NUMBER="$number" exec python3 scripts/maintenance_automerge.py ;;
-            OPEN) ;;
-            *) echo 'PR state could not be established' >&2; exit 1 ;;
-          esac
-          git show origin/main:.github/maintenance/validate_pr_policy.py > "$RUNNER_TEMP/validate_pr_policy.py"
-          fetch_status=0
-          git fetch origin "+refs/heads/${branch}:refs/remotes/maintenance/${number}" || fetch_status=$?
-          if [ "$fetch_status" -ne 0 ]; then
-            state="$(gh pr view "$number" --repo "$GH_REPO" --json state --jq .state)"
-            case "$state" in
-              MERGED|CLOSED) PR_NUMBER="$number" exec python3 scripts/maintenance_automerge.py ;;
-              *) exit "$fetch_status" ;;
-            esac
+          # During review of the bootstrap infrastructure PR, trusted main may
+          # still lack the new controller. Never run the PR's copy instead.
+          if [ ! -f scripts/maintenance_pipeline.py ]; then
+            echo 'Trusted heartbeat is not deployed on main yet'
+            exit 0
           fi
-          TRUSTED_POLICY="$RUNNER_TEMP/validate_pr_policy.py" PR_BASE="$base" PR_NUMBER="$number" python3 scripts/maintenance_automerge.py
+          args=()
+          if [ "$REQUESTED_DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 scripts/maintenance_pipeline.py "${args[@]}"

@@ -8,9 +8,9 @@ ALLOWED=[
 FORBIDDEN=['.github/**','scripts/**','client/**','schema/**','examples/**','AGENTS.md','CLAUDE.md','**/AGENTS.md','**/CLAUDE.md']
 base=os.environ.get('PR_BASE') or (sys.argv[1] if len(sys.argv)>1 else 'origin/main')
 head=os.environ.get('PR_HEAD') or (sys.argv[2] if len(sys.argv)>2 else 'HEAD')
-cp=subprocess.run(['git','diff','--name-only',base+'...'+head],capture_output=True,text=True)
+cp=subprocess.run(['git','diff','--name-only','--no-renames','-z',base+'...'+head],capture_output=True,text=True)
 if cp.returncode: print(cp.stderr,file=sys.stderr); sys.exit(1)
-files=[x for x in cp.stdout.splitlines() if x]
+files=cp.stdout.rstrip('\0').split('\0') if cp.stdout else []
 if not files: print('maintenance PR has no file changes'); sys.exit(1)
 errors=[]
 for path in files:

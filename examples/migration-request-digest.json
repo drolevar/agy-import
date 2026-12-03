@@ -1,0 +1,5 @@
+{
+  "request_example": "examples/migration-request.json",
+  "digest_algorithm": "SHA-256 over length-prefixed UTF-8 tokens in the order documented by docs/migration-protocol.md",
+  "digest": "784b71c6e29e12afae8abc06e42f7046c2cf5b22fe76f7ce086fdb4f57b8a258"
+}
