@@ -25,6 +25,7 @@ type Target struct {
 }
 
 var Targets = []Target{
+	{Version: "1.5.22", SHA256: "315ce537334df8812d7936b417e2e1adb6327fd4671b1826227b954b8163fb7f"},
 	{Version: "1.5.20", SHA256: "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48"},
 	{Version: "1.5.18", SHA256: "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f"},
 }
