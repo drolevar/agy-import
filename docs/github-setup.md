@@ -39,8 +39,20 @@ Set them to `true` only after the bootstrap is merged, required cloud checks pas
 4. Confirm `maintenance-state` does not need to be created manually; the first live detector run creates and updates it using `GH_AW_GITHUB_TOKEN` only after maintenance is enabled.
 5. Enable branch protection and Copilot review.
 6. Set `MAINTENANCE_ENABLED=true` only when live maintenance PRs are acceptable. Verify one controlled live run end-to-end.
-7. Set `AUTO_RELEASE_ENABLED=true` only when publication is acceptable. A merge with `publish=true` intent can then publish the exact validated commit. Use manual `release.yml` dispatch with the original commit SHA to recover an unfinished release.
+7. Set `AUTO_RELEASE_ENABLED=true` only when publication is acceptable. The heartbeat can then reserve publication of an eligible merged maintenance PR with `publish=true` intent. Use `check-agy-release.yml` with `dry_run=false` to reconcile an unfinished release. The controller supplies the exact commit and persisted reservation to `release.yml`; do not create unreserved recovery runs.
 
 ## Rollback
 
 Set either variable to false. Because the publication job is job-level gated, a false/unset `AUTO_RELEASE_ENABLED` performs zero tag/release/asset writes. Published tags/releases are immutable history; publish a corrective patch version rather than moving or overwriting them.
+
+## Heartbeat rollout after the initial commissioning
+
+The trusted heartbeat has its own fifteen-minute schedule in `agy-import`.
+`git-mirrors` remains an optional additional daily wakeup; no PuTTY or mirror
+credential change is required. Review-triggered runs may still be held by GitHub,
+but the independently scheduled controller reconciles their current PR evidence.
+Do not weaken protections to make an event run execute.
+
+Follow [pipeline-rollout.md](pipeline-rollout.md) for deployment. Restore any
+one-time operator review exception after landing infrastructure. Feature PRs
+such as migration work do not enter the routine maintenance allowlist.

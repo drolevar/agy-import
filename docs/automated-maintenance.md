@@ -1,20 +1,125 @@
 # Automated AGY maintenance releases
 
-This repository implements a cloud-only maintenance path for exact AGY CLI builds. It remains inactive until the operator creates the documented secrets/variables and enables the switches. `MAINTENANCE_ENABLED` and `AUTO_RELEASE_ENABLED` must initially be false.
+The pipeline runs in GitHub Actions. Its trusted heartbeat owns a durable queue
+from upstream discovery through verified helper publication. `MAINTENANCE_ENABLED`
+controls maintenance mutations and `AUTO_RELEASE_ENABLED` separately controls
+publication. Code being present, a green controller job, or a successful AI run is
+not evidence that the complete release lifecycle has been commissioned.
 
 ## Sequence
 
-1. `drolevar/git-mirrors` runs only `.github/workflows/agy-import-schedule.yml` daily at 04:23 UTC or manually. It dispatches `check-agy-release.yml` in this repository. It performs no AI work; the PuTTY workflow and `MIRROR_TOKEN` are unchanged and independent.
-2. `check-agy-release.yml` reads the latest stable upstream release and linux-x64 archive digest. Durable state is `.github/maintenance/state.json` on the separate `maintenance-state` branch, not in the agent-editable tree. Observed, attempted, certified, published, task, and blocked state are distinct. State is schema-validated and fails closed.
-3. Before a live dispatch, the detector reserves the attempt atomically in durable state. A crash therefore cannot restart an exhausted paid loop. At most three implementation plus repair attempts are allowed for one exact release fingerprint. An active PR is deduplicated by the exact marker `agy-maintenance-fingerprint:<tag>:<digest>` in its body rather than by a generated branch name. Exhaustion creates or reuses one blocked issue.
-4. A live run dispatches compiled `agy-maintenance.lock.yml` with exact tag, digest, attempt, and fingerprint. The Copilot inference job uses `COPILOT_GITHUB_TOKEN` and does not declare `copilot-requests: write`. The compiled workflow has `max-ai-credits: 250` per run and `max-daily-ai-credits: 500`; changes to those caps are trusted workflow changes, not routine agent output.
-5. The agent is read-only except for safe outputs. PR writes use `GH_AW_GITHUB_TOKEN`. Routine output is limited to helper/adapter/protocol implementation, compatibility metadata, fixtures, Go module files, release intent, and release notes. Workflows, scripts/controllers/policy, client API/schema/examples, and instructions are forbidden.
-6. `maintenance-review-request` requests Copilot review for same-repository maintenance PRs on open/reopen/synchronize. `maintenance-repair` reacts to current actionable review/check failures, reserves one of the same three attempts, and dispatches the same fingerprint with the existing PR number and expected head. Reservations are keyed by fingerprint/current PR head/trigger identity: duplicate check or review events for the same head are coalesced, superseded events are ignored, and a genuinely new failing head can reserve the next attempt. It does not create unlimited duplicate work. Reservations carry unique identities; `maintenance-reconcile` handles workflow completion, failure, cancellation, and no-output outcomes so failed work is terminal rather than permanently active. Initial implementation failures may consume later bounded attempts on subsequent detector runs; repair failure without a new head records an explicit blocked outcome. Known dispatch rejection is reconciled before another attempt is allocated. Reservation-bearing workflow run titles allow queued/in-progress runs to be associated without job logs; uncertain dispatch responses remain non-allocating uncertainties for bounded metadata lookups and then become explicit blocked outcomes rather than duplicate paid work. Active or uncertain reservations are reconciled or retained before open-PR bookkeeping, exhaustion, or any new allocation; detector dry-run computes the same outcome without issue, state, workflow, tag, release, or asset mutations.
-7. `maintenance-gate` is the stable required check. Ordinary/bootstrap PRs receive normal test validation without the automated-maintenance path restriction. For `maintenance/agy-*` PRs, the path policy is executed from trusted `origin/main` when available. The gate always reruns helper and independent client tests, so client workflow path filters cannot make the gate vacuous.
-8. `helper` downloads every entry in `compatibility/candidates.json`, verifies archive and effective binary digests, runs the independent-client/built-helper integration test, and runs controlled-provider native certification. For maintenance PRs, the certification harness and compatibility-evidence validator are taken from trusted `origin/main` when available. The validator requires nonempty candidate coverage and binds every certified record to an exact candidate, the built helper capabilities, and passing evidence with matching helper/AGY/platform identity; a maintenance PR fingerprint is additionally required when present. Sanitized evidence is uploaded as an artifact.
-9. `maintenance-automerge` reevaluates both workflow completion and review submission. It requires an open non-draft same-repository maintenance PR targeting main, trusted path policy, an exact current-head approval from `copilot-pull-request-reviewer[bot]`, no current-head changes-requested review, successful `maintenance-gate` and `test` checks, no pending checks, and then enables squash auto-merge with the exact head OID as a guard. Stale approvals do not count.
-10. `release.yml` reads committed `release/intent.json`. `publish=false` skips certification/publication. The publication job itself is gated by repository, intent, and `AUTO_RELEASE_ENABLED == 'true'`; an unset/false variable means no tag, release, or asset mutation. Certification of the exact release commit is a required job prerequisite. Publication is bound to the exact intent commit, not moving main.
-11. `scripts/publish_release.py` verifies peeled remote tag targets, treats an already published matching/ancestor target as a no-op, resumes matching drafts, verifies existing draft assets by digest, uploads only missing assets, refuses conflicts, publishes only after all expected assets exist, and never moves a published tag or overwrites published assets. Manual dispatch accepts an exact commit SHA for recovery.
+1. `check-agy-release.yml` wakes every fifteen minutes (UTC minutes 7, 22, 37,
+   and 52), or through manual dispatch. The existing daily `git-mirrors`
+   dispatch remains an additional wakeup. Its PuTTY workflow and `MIRROR_TOKEN`
+   are independent and unchanged. GitHub schedules can be delayed; the interval
+   is a polling policy, not a delivery-time guarantee.
+2. Every detector, review, check-completion, agent-completion, and release-completion
+   workflow calls trusted `scripts/maintenance_pipeline.py` from `main`. They
+   share one short controller concurrency group. Long AI/certification runs do
+   not hold that lock. The controller re-reads state after other controllers
+   mutate it, and a compare-and-swap conflict aborts the decision for a later
+   fresh reconciliation.
+3. Discovery admits exact stable upstream identities from AGY **1.5.21 onward**.
+   This is the explicit post-commissioning admission floor. All pages are read;
+   a newer release cannot make an earlier queued release disappear. Durable
+   state remains `.github/maintenance/state.json` on `maintenance-state`.
+   Existing tasks, PR numbers, paid-attempt counters, and reservations are
+   adopted without resets. Historical 1.5.19 commissioning is not restarted.
+4. `pipeline.active_fingerprint` selects one build through **verified publication**.
+   Later builds wait in version order. Already accepted or uncertain reservations
+   reconcile before discovery, ordinary PR bookkeeping, or another allocation.
+   A queued PR never merges or consumes a repair while another fingerprint owns
+   the slot. A merged active PR reaches publication recovery before any queued
+   branch-refresh work.
+5. The trusted controller refreshes adopted PRs across protected infrastructure
+   changes with GitHub's expected-head `update-branch` operation. This keeps
+   inherited workflow/controller changes outside the agent's incremental patch.
+   An uncertain refresh retains its receipt; a protected-path integration
+   conflict becomes an explicit blocker rather than spending AI on a forbidden
+   patch. Later allowed-path conflicts can use the bounded repair path.
+6. Initial implementation and repair share **at most three AI attempts per exact
+   fingerprint**. The existing Copilot workflow still enforces its per-run and
+   daily credit limits. The reservation is saved before dispatch. Stable receipts
+   keyed by head and review/check identity survive completion, so repeated
+   heartbeat ticks do not create fresh paid attempts. A failed repair without a
+   new head blocks explicitly. An ordinary `COMMENTED` review with no current,
+   unresolved finding consumes no repair attempt and does not create a re-review
+   loop. Superseded reviews and old-head checks are ignored.
+   If an automatic review finished before required CI evidence became available,
+   one persisted review request may refresh it after CI succeeds; repeated ticks
+   cannot request it again for that head.
+7. Routine agent changes remain confined to the existing allowlist. The agent
+   cannot modify workflows, controllers, policy, the client API, or instructions.
+   Trusted metadata checks require the next helper patch version, matching release
+   notes/intent, the active exact AGY build, and preservation of already certified
+   and published targets. Only failures from the trusted helper, maintenance-gate,
+   and client workflows can trigger paid code repair; infrastructure failures are
+   reported separately.
+8. `maintenance-gate` and helper `test` remain required checks. Helper CI verifies
+   the **built runtime version** against release intent, downloads and verifies
+   every exact candidate, runs client/helper integration and controlled-provider
+   native certification, and validates compatibility evidence. For maintenance
+   PRs, the harness, validator, and bundle builder come from trusted `main`.
+9. Helper CI publishes `native-certification-evidence` and
+   `certified-helper-candidate` artifacts. The latter contains the tested helper,
+   exact-build manifest, full certification evidence, and checksums. Its provenance
+   is generated by CI and correlated with the current PR head/test-merge commit.
+   Agent-authored or historical URLs in committed build metadata are not the
+   authoritative provenance of the current binary. Committing a new CI URL after
+   every run is deliberately unnecessary.
+10. The merge controller rechecks current-head Copilot approval, effective review
+    decisions, successful required checks, no failed/pending checks, same-repository
+    identity, trusted path policy, and the current base. It directly squash-merges
+    a clean PR with `expectedHeadOid`. The heartbeat does not arm deferred auto-merge
+    that could outlive those decisions. Changed heads/bases are reevaluated later.
+11. A merged PR retains the active queue slot. The heartbeat reserves a separate,
+    bounded publication run for its exact merge commit and dispatches `release.yml`.
+    Release runs use `agy-release-reservation:<reservation>` names, so dispatch
+    recovery does not confuse the workflow revision SHA with the release commit.
+    Direct unreserved release dispatch and ordinary `main` pushes do not allocate
+    another publication independently.
+12. The release workflow builds once, certifies **that exact binary**, and uploads
+    `release-bundle-<commit>`. A successful `certify` job, exact workflow/run identity,
+    immutable artifact ID, original run/attempt, ZIP digest, and four asset hashes
+    are pinned in durable state. Publication downloads and verifies that bundle;
+    it does not build another helper. If publication fails, recovery skips native
+    recertification and reuses the original bytes and provenance.
+13. `publish_release.py` verifies tags, draft targets, every existing/uploaded asset,
+    and the complete published release. Conflicting bytes are never overwritten.
+    A missing or expired frozen artifact blocks recovery rather than silently
+    regenerating evidence over an unfinished draft. Publication has at most three
+    separate non-AI run reservations; it does not consume or reset the AI budget.
+14. Only a non-draft release with the correct peeled tag, exact commit, active build
+    membership, complete assets, and matching frozen hashes completes the item.
+    The next queued PR then receives the next version and cumulative target set.
+    A `published` bookkeeping entry alone is not completion proof.
+
+## Release bundle and recovery
+
+New releases have four assets:
+
+- `agy-import_<version>_linux_amd64.tar.gz`: the exact native-certified helper;
+- `compatibility-manifest.json`: schema-2 identities and trusted provenance;
+- `certification-evidence.json`: the exact native evidence covered by the manifest;
+- `SHA256SUMS`: hashes for every other asset.
+
+Historical schema-1 releases can be verified as already-published history. They
+cannot be used as new/draft release bundles. In particular, helper/v0.1.1 remains
+immutable history; infrastructure or migration documentation merges do not
+republish it.
+
+For ordinary recovery, dispatch `check-agy-release.yml` with `dry_run=false` after
+inspecting the reported failure. Do not manufacture a release reservation, reset
+attempt counters, or manually overwrite state. The heartbeat associates accepted
+runs and reuses any frozen artifact before allocating another permitted run.
+
+`--dry-run` performs read-only discovery/metadata checks and may fetch local Git
+objects. It does not create state branches, save remote state, request reviews,
+update branches, dispatch workflows, create issues, merge, or publish.
+
+See [pipeline-rollout.md](pipeline-rollout.md) for the finite deployment and live
+acceptance procedure. Passing synthetic transport tests is not a substitute for
+that credentialed cloud evidence.
 
 ## Native certification evidence
 

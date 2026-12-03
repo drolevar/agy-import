@@ -2,37 +2,49 @@ name: maintenance-review-request
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
-  pull-requests: write
+  actions: read
+  pull-requests: read
+
+# Every trigger shares the same short controller lock. Child AI/release runs
+# execute separately; no controller waits while holding this slot.
+concurrency:
+  group: agy-maintenance-controller
+  cancel-in-progress: false
 
 jobs:
-  request:
-    if: vars.MAINTENANCE_ENABLED == 'true'
+  reconcile:
+    if: vars.MAINTENANCE_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Request Copilot review for trusted maintenance PR heads
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+      - name: Reconcile trusted maintenance queue
         env:
           GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MAINTENANCE_ENABLED: ${{ vars.MAINTENANCE_ENABLED }}
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+          REQUESTED_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo 'GH_AW_GITHUB_TOKEN is not configured; review request skipped'; exit 0; fi
-          python3 - <<'PY'
-          import json, os, subprocess
-          repo=os.environ['GH_REPO']; number=os.environ['PR_NUMBER']
-          pr=json.loads(subprocess.check_output(['gh','pr','view',number,'--repo',repo,'--json','headRefName,headRepository,headRepositoryOwner,state,isDraft'],text=True))
-          owner,name=repo.split('/',1)
-          if pr['state']!='OPEN' or pr['isDraft'] or not pr['headRefName'].startswith('maintenance/agy-'):
-              print('not an eligible maintenance PR'); raise SystemExit(0)
-          if pr['headRepositoryOwner']['login']!=owner or pr['headRepository']['name']!=name:
-              print('untrusted fork PR; review request skipped'); raise SystemExit(0)
-          cp=subprocess.run(['gh','api',f'repos/{repo}/pulls/{number}/copilot-code-review','-X','POST'],capture_output=True,text=True)
-          # 409 means a review is already pending and is therefore not a controller failure.
-          if cp.returncode and '409' not in cp.stderr:
-              print(cp.stderr); raise SystemExit(cp.returncode)
-          print(cp.stdout or cp.stderr or 'Copilot review requested')
-          PY
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'GH_AW_GITHUB_TOKEN is not configured; no maintenance mutations'
+            exit 0
+          fi
+          # During review of the bootstrap infrastructure PR, trusted main may
+          # still lack the new controller. Never run the PR's copy instead.
+          if [ ! -f scripts/maintenance_pipeline.py ]; then
+            echo 'Trusted heartbeat is not deployed on main yet'
+            exit 0
+          fi
+          args=()
+          if [ "$REQUESTED_DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 scripts/maintenance_pipeline.py "${args[@]}"

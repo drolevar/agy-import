@@ -3,7 +3,7 @@
 import json, os, subprocess, sys
 REQUIRED_CHECKS={'maintenance-gate','test'}
 COPILOT='copilot-pull-request-reviewer[bot]'
-PR_FIELDS='id,number,state,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,statusCheckRollup,mergeStateStatus,mergeable,mergedAt,mergeCommit'
+PR_FIELDS='id,number,state,isDraft,baseRefName,baseRefOid,headRefName,headRefOid,headRepository,headRepositoryOwner,statusCheckRollup,mergeStateStatus,mergeable,mergedAt,mergeCommit'
 DEFERRED_STATES={'BLOCKED','BEHIND','UNSTABLE'}
 
 def gh(args,check=True):
@@ -11,13 +11,40 @@ def gh(args,check=True):
     if check and cp.returncode: raise RuntimeError(cp.stderr or cp.stdout)
     return cp
 
-def check_successes(pr):
+def current_checks(pr):
     result={}
-    for item in pr.get('statusCheckRollup',[]):
+    indexed=list(enumerate(pr.get('statusCheckRollup',[])))
+    indexed.sort(key=lambda pair:(pair[1].get('startedAt') or pair[1].get('createdAt') or '',
+                                  pair[1].get('completedAt') or '',pair[0]))
+    for _,item in indexed:
         name=item.get('name') or item.get('context') or ''
-        conclusion=(item.get('conclusion') or item.get('state') or '').upper()
-        if name: result[name]=conclusion
+        if name: result[name]=item
     return result
+
+def check_successes(pr):
+    return {name:(item.get('conclusion') or item.get('state') or item.get('status') or '').upper()
+            for name,item in current_checks(pr).items()}
+
+def review_decision(repo,number,head,reviews):
+    """Fold superseded reviews; later actionable comments invalidate approval."""
+    from maintenance_repair import actionable_review
+    current=[(i,r) for i,r in enumerate(reviews) if r.get('commit_id')==head]
+    current.sort(key=lambda pair:(pair[1].get('submitted_at') or '',int(pair[1].get('id') or pair[0])))
+    substantive={}; latest=None
+    for _,review in current:
+        login=(review.get('user') or {}).get('login')
+        if review.get('state') in {'APPROVED','CHANGES_REQUESTED','DISMISSED'}:
+            substantive[login]=review
+        if login==COPILOT and review.get('state') in {'APPROVED','CHANGES_REQUESTED','COMMENTED'}:
+            latest=review
+    requested=[r for r in substantive.values() if r.get('state')=='CHANGES_REQUESTED']
+    actionable=False
+    if latest and latest.get('state')=='CHANGES_REQUESTED':
+        actionable=True
+    elif latest and latest.get('state')=='COMMENTED':
+        actionable,_=actionable_review(repo,number,head,'review-'+str(latest.get('id') or ''))
+    approved=(substantive.get(COPILOT) or {}).get('state')=='APPROVED' and not actionable
+    return approved,requested,latest,actionable
 
 def read_pr(repo,number):
     return json.loads(gh(['pr','view',number,'--repo',repo,'--json',PR_FIELDS]).stdout)
@@ -76,9 +103,7 @@ def enable_deferred_merge(pr,head):
     report('refused',pr,reason='deferred auto-merge was not confirmed')
     return cp.returncode or 1
 
-def main():
-    repo=os.environ.get('GH_REPO') or os.environ.get('GITHUB_REPOSITORY')
-    number=os.environ.get('PR_NUMBER')
+def merge_candidate(repo,number,policy,base,expected_head=None,allow_deferred=True):
     if not repo or not number: print('repository or PR number missing'); return 0
     pr=read_pr(repo,number)
     if pr.get('state')=='MERGED':
@@ -94,13 +119,16 @@ def main():
     if reasons:
         print(json.dumps({'merge':False,'reasons':reasons})); return 0
     head=pr['headRefOid']
-    cp=subprocess.run(['python3',os.environ['TRUSTED_POLICY'],os.environ['PR_BASE'],head],capture_output=True,text=True)
+    if expected_head and head!=expected_head:
+        report('head_changed',pr,expected_head=expected_head); return 0
+    if expected_head and pr.get('baseRefOid')!=base:
+        report('base_changed',pr,expected_base=base); return 0
+    cp=subprocess.run(['python3',policy,base,head],capture_output=True,text=True)
     if cp.returncode:
         print('trusted path policy failed:\n'+cp.stdout+cp.stderr); return 0
-    reviews=json.loads(gh(['api',f'repos/{repo}/pulls/{number}/reviews','--paginate']).stdout)
-    current=[r for r in reviews if r.get('commit_id')==head and r.get('state') in {'APPROVED','CHANGES_REQUESTED'}]
-    requested=[r for r in current if r.get('state')=='CHANGES_REQUESTED']
-    approved=[r for r in current if r.get('state')=='APPROVED' and r.get('user',{}).get('login')==COPILOT]
+    from maintenance_repair import json_pages
+    reviews=json_pages(gh(['api',f'repos/{repo}/pulls/{number}/reviews','--paginate']).stdout)
+    approved,requested,_,actionable=review_decision(repo,number,head,reviews)
     checks=check_successes(pr)
     missing=[]; bad=[]
     for required in REQUIRED_CHECKS:
@@ -108,17 +136,23 @@ def main():
         if not matches: missing.append(required)
         elif not any(v in {'SUCCESS','NEUTRAL'} for v in matches): bad.append((required,matches))
     pending=[(k,v) for k,v in checks.items() if v in {'PENDING','QUEUED','IN_PROGRESS','WAITING','EXPECTED',''}]
-    decision={'merge':False,'head':head,'copilot_current_approval':bool(approved),'current_changes_requested':len(requested),'missing_required_checks':missing,'bad_required_checks':bad,'pending_checks':pending}
+    failed=[(k,v) for k,v in checks.items() if v in {'FAILURE','ERROR','CANCELLED','TIMED_OUT','ACTION_REQUIRED'}]
+    decision={'merge':False,'head':head,'copilot_current_approval':bool(approved),'current_changes_requested':len(requested),'missing_required_checks':missing,'bad_required_checks':bad,'pending_checks':pending,'failed_checks':failed,'actionable_review':actionable}
     print(json.dumps(decision,indent=2,sort_keys=True))
-    if requested or not approved or missing or bad or pending: return 0
+    if requested or not approved or missing or bad or pending or failed: return 0
     state=pr.get('mergeStateStatus')
     if pr.get('mergeable')!='MERGEABLE':
         report('not_ready',pr,mergeable=pr.get('mergeable'),merge_state=state)
         return 0
     if state=='CLEAN':
         return merge_ready_pr(repo,number,pr,head)
-    if state in DEFERRED_STATES:
+    if allow_deferred and state in DEFERRED_STATES:
         return enable_deferred_merge(pr,head)
     report('not_ready',pr,mergeable=pr.get('mergeable'),merge_state=state)
     return 0
+
+def main():
+    repo=os.environ.get('GH_REPO') or os.environ.get('GITHUB_REPOSITORY')
+    number=os.environ.get('PR_NUMBER')
+    return merge_candidate(repo,number,os.environ.get('TRUSTED_POLICY'),os.environ.get('PR_BASE'))
 if __name__=='__main__': sys.exit(main())

@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
 """Deterministic upstream-release detector with durable state on maintenance-state branch."""
-import argparse, base64, datetime, hashlib, json, os, subprocess, sys, tempfile, urllib.request, uuid
+import argparse, base64, copy, datetime, hashlib, json, os, re, subprocess, sys, tempfile, urllib.request, uuid
 from pathlib import Path
 
 STATE_PATH='.github/maintenance/state.json'
 API='https://api.github.com/repos/google-antigravity/antigravity-cli/releases'
 EMPTY={'schema_version':1,'observed':{},'attempted':{},'certified':{},'published':{},'blocked':{},'tasks':{}}
+
+class StateConflict(RuntimeError):
+    """Another controller changed state; reload and recompute on the next tick."""
+
+def empty_state():
+    return copy.deepcopy(EMPTY)
+
+def active_fingerprint_allows(state, fingerprint):
+    """Legacy controllers must respect the serialized pipeline after adoption."""
+    pipeline=state.get('pipeline')
+    return pipeline is None or pipeline.get('active_fingerprint')==fingerprint
 
 def gh(args, input_data=None, check=True):
     cp=subprocess.run(['gh',*args],input=input_data,capture_output=True,text=True)
@@ -16,7 +27,7 @@ def load_local(path):
     try:
         value=json.loads(Path(path).read_text())
     except FileNotFoundError:
-        return dict(EMPTY)
+        return empty_state()
     validate_state(value)
     return value
 
@@ -30,7 +41,7 @@ def remote_state(repo):
     if cp.returncode:
         detail=(cp.stderr or '')+(cp.stdout or '')
         if 'Not Found' in detail or '404' in detail:
-            return dict(EMPTY),None
+            return empty_state(),None
         raise RuntimeError('maintenance state API unavailable: '+detail.strip())
     payload=json.loads(cp.stdout)
     raw=base64.b64decode(payload['content']).decode()
@@ -40,6 +51,9 @@ def remote_state(repo):
 def ensure_state_branch(repo):
     cp=gh(['api',f'repos/{repo}/git/refs/heads/maintenance-state'],check=False)
     if cp.returncode==0: return
+    detail=(cp.stderr or '')+(cp.stdout or '')
+    if 'Not Found' not in detail and '404' not in detail:
+        raise RuntimeError('maintenance state branch lookup failed: '+detail.strip())
     main=gh(['api',f'repos/{repo}/git/refs/heads/main'])
     sha=json.loads(main.stdout)['object']['sha']
     gh(['api',f'repos/{repo}/git/refs','-f','ref=refs/heads/maintenance-state','-f',f'sha={sha}'])
@@ -51,7 +65,15 @@ def save_remote(repo,state,blob_sha,message):
     raw=json.dumps(state,indent=2,sort_keys=True)+'\n'
     args=['api',f'repos/{repo}/contents/{STATE_PATH}','-X','PUT','-f',f'message={message}','-f',f'content={base64.b64encode(raw.encode()).decode()}','-f','branch=maintenance-state']
     if blob_sha: args += ['-f',f'sha={blob_sha}']
-    gh(args,input_data=None)
+    cp=gh(args,input_data=None,check=False)
+    if cp.returncode:
+        detail=(cp.stderr or '')+(cp.stdout or '')
+        if '409' in detail or 'sha does not match' in detail.lower() or ('422' in detail and blob_sha):
+            raise StateConflict('maintenance state changed; reload and recompute: '+detail.strip())
+        raise RuntimeError('maintenance state save failed: '+detail.strip())
+    # A caller making another mutation must use this new SHA or reload state.
+    try: return json.loads(cp.stdout).get('content',{}).get('sha')
+    except (ValueError,TypeError): return None
 
 RESERVATION_RUN_PREFIX='agy-maintenance-reservation:'
 ACTIVE_RUN_STATUSES={'queued','in_progress','waiting','requested','pending'}
@@ -67,6 +89,51 @@ def has_uncertain_reservation(task):
 def has_active_reservation(task):
     active=task.get('active_repair') or {}
     return task.get('status') in ACTIVE_RESERVATION_STATUSES or active.get('status') in {'reserved','dispatched','running'}
+
+def repair_trigger_key(head,reason,trigger_id):
+    trigger_id=str(trigger_id)
+    if reason=='review' or reason.startswith('copilot-review:'):
+        reason='review'; trigger_id=trigger_id.removeprefix('review-')
+    elif reason.startswith('check-'):
+        reason='check'
+        if re.fullmatch(r'run-\d+',trigger_id): trigger_id+='-attempt-1'
+    raw=json.dumps([head,reason,trigger_id],ensure_ascii=True,separators=(',',':'))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+def record_repair_trigger(task,head,reason,trigger_id,reservation_id,attempt):
+    key=repair_trigger_key(head,reason,trigger_id)
+    task.setdefault('repair_triggers',{}).setdefault(key,{
+        'head_sha':head,'reason':reason,'trigger_id':str(trigger_id),
+        'reservation_id':reservation_id,'attempt':attempt,
+    })
+    return key
+
+def reconcile_reservation(repo,state,fingerprint,dry_run=False):
+    """Reconcile one reservation without allocating work; caller CAS-saves changes.
+
+    Returns (inactive|active|unresolved|terminal|blocked, changed). A changed
+    head never releases a reservation whose accepted run is still active.
+    """
+    task=state.get('tasks',{}).get(fingerprint)
+    if not task: return 'inactive',False
+    if has_uncertain_reservation(task):
+        return resolve_uncertain_reservation(repo,state,fingerprint,dry_run=dry_run)
+    if not has_active_reservation(task): return 'inactive',False
+    active=task.get('active_repair') or {}
+    reservation_id=active.get('reservation_id') or task.get('reservation_id')
+    if not reservation_id: return 'unresolved',False
+    run,lookup_error=lookup_reservation_run(repo,reservation_id)
+    if not run:
+        task['status']='dispatch_uncertain'
+        if active: active['status']='dispatch_uncertain'
+        task['dispatch_uncertainty']={'reservation_id':reservation_id,'checks':1,
+            'lookup_error':bool(lookup_error),'last_error':(lookup_error or 'no reservation-bearing run visible')[-500:]}
+        return 'unresolved',True
+    if terminal_already_recorded(task,run): return 'terminal',False
+    before=copy.deepcopy(task)
+    apply_dispatch_lookup(task,run)
+    outcome=finalize_completed_dispatch(repo,state,fingerprint,task,run,dry_run=dry_run)
+    return ('terminal' if outcome else 'active'),task!=before
 
 def reservation_run_title(reservation_id):
     return RESERVATION_RUN_PREFIX+reservation_id
@@ -161,6 +228,8 @@ def resolve_uncertain_reservation(repo,state,fingerprint,dry_run=False):
     runinfo,lookup_error=lookup_reservation_run(repo,reservation_id)
     uncertainty=task.setdefault('dispatch_uncertainty',{'reservation_id':reservation_id,'checks':0})
     if runinfo:
+        if terminal_already_recorded(task,runinfo):
+            return 'terminal',False
         apply_dispatch_lookup(task,runinfo)
         uncertainty['resolved']=True
         outcome=finalize_completed_dispatch(repo,state,fingerprint,task,runinfo,dry_run=dry_run)
@@ -190,6 +259,8 @@ def stamp_terminal(task,outcome,run,conclusion):
 
 def apply_terminal_outcome(repo,state,fp,task,kind,run,conclusion,ghfunc=None,dry_run=False):
     """Apply the authoritative terminal outcome for one completed reservation."""
+    if terminal_already_recorded(task,run):
+        return task.get('terminal_outcome')
     ghfunc=ghfunc or gh
     conclusion=(conclusion or run.get('conclusion') or '').lower()
     active=task.get('active_repair') if kind=='repair' else None
@@ -218,6 +289,15 @@ def apply_terminal_outcome(repo,state,fp,task,kind,run,conclusion,ghfunc=None,dr
             task['status']='failed'; outcome='agent_'+(conclusion or 'failure')+'_no_pr'
     stamp_terminal(task,outcome,run,conclusion)
     task['terminal_kind']=kind
+    if active:
+        for marker in active.get('triggers',[]):
+            if ':' in marker:
+                reason,trigger_id=marker.rsplit(':',1)
+                record_repair_trigger(task,active.get('head_sha'),reason,trigger_id,
+                    active.get('reservation_id'),active.get('attempt'))
+        for receipt in task.get('repair_triggers',{}).values():
+            if receipt.get('reservation_id')==active.get('reservation_id'):
+                receipt.update({'terminal_run_id':run.get('databaseId'),'outcome':outcome})
     state['tasks'][fp]=task
     return outcome
 
@@ -229,24 +309,91 @@ def finalize_completed_dispatch(repo,state,fingerprint,task,runinfo,dry_run=Fals
 
 def open_pr_for_fingerprint(repo,fingerprint):
     cp=gh(['pr','list','--repo',repo,'--state','open','--json','number,title,body,headRefName','--limit','100'],check=False)
-    if cp.returncode: return None
+    if cp.returncode:
+        raise RuntimeError('maintenance PR lookup unavailable: '+(cp.stderr or cp.stdout or 'unknown error'))
     needle=f'agy-maintenance-fingerprint:{fingerprint}'
     for pr in json.loads(cp.stdout or '[]'):
-        if needle in (pr.get('title','')+'\n'+pr.get('body','')): return pr
+        if re.search(re.escape(needle)+r'(?=\s|$)',pr.get('title','')+'\n'+pr.get('body','')): return pr
     return None
 
 def upsert_blocked_issue(repo,fingerprint,identity,attempts,dry_run):
     title=f"AGY maintenance blocked for {identity['tag']}"
     needle=f'agy-maintenance-fingerprint:{fingerprint}'
     cp=gh(['issue','list','--repo',repo,'--state','open','--search',needle,'--json','number'],check=False)
-    if cp.returncode==0 and json.loads(cp.stdout or '[]'):
+    if cp.returncode:
+        raise RuntimeError('blocked-issue lookup unavailable: '+(cp.stderr or cp.stdout or 'unknown error'))
+    if json.loads(cp.stdout or '[]'):
         return 'existing'
     if dry_run: return 'dry-run'
-    body=(needle+'\n\nThe automated maintenance retry budget is exhausted.\n\n'
+    body=(needle+'\n\nThe automated maintenance task has reached a blocked outcome. Inspect its durable reservation and terminal outcome before taking further action.\n\n'
           f"Release: `{identity['tag']}`\nAsset digest: `{identity['asset_digest']}`\nAttempts: `{attempts}`\n\n"
-          'Inspect the linked maintenance runs and explicitly reset durable state only after the root cause is repaired.')
+          'Inspect the linked maintenance runs and repair the root cause. Preserve consumed attempt counters and reservation history; do not reset state to create retry eligibility.')
     gh(['issue','create','--repo',repo,'--title',title,'--body',body])
     return 'created'
+
+def dispatch_initial(repo,identity,dry_run=False):
+    """Allocate the exact admitted build using the shared durable retry budget."""
+    if not dry_run: ensure_state_branch(repo)
+    state,blob_sha=remote_state(repo)
+    return process_release(repo,identity,state,blob_sha,True,dry_run)
+
+
+def process_release(repo,identity,state,blob_sha,use_remote,dry_run):
+    fingerprint=identity['tag']+':'+identity['asset_digest']
+    digest=identity['asset_digest']
+    state['observed'][fingerprint]=identity
+    if not active_fingerprint_allows(state,fingerprint):
+        print(json.dumps({'action':'none','reason':'queued behind active pipeline task','fingerprint':fingerprint})); return 0
+    if fingerprint in state.get('published',{}):
+        print(json.dumps({'action':'none','reason':'already published','fingerprint':fingerprint})); return 0
+
+    attempts=state['attempted'].get(fingerprint,{}).get('count',0)
+    task=state['tasks'].get(fingerprint,{})
+    if has_uncertain_reservation(task) or has_active_reservation(task):
+        resolution,changed=reconcile_reservation(repo,state,fingerprint,dry_run=dry_run)
+        if changed and use_remote and not dry_run:
+            save_remote(repo,state,blob_sha,'Reconcile maintenance reservation')
+        print(json.dumps({'action':'blocked' if resolution=='blocked' else 'none','reason':'reservation '+resolution,'fingerprint':fingerprint,'resolution':resolution,'outcome':task.get('terminal_outcome')}))
+        return 2 if resolution=='blocked' else 0
+    if fingerprint in state.get('blocked',{}):
+        print(json.dumps({'action':'blocked','reason':state['blocked'][fingerprint].get('reason','previously blocked'),'fingerprint':fingerprint,'attempts':attempts})); return 2
+    profiles=json.loads(Path('compatibility/certified-builds.json').read_text())
+    certified=any(b.get('version')==identity['version'] and b.get('archive_sha256')==digest for b in profiles.get('builds',[]))
+    if certified:
+        state['certified'][fingerprint]=identity
+        if use_remote and not dry_run: save_remote(repo,state,blob_sha,'Observe certified AGY release')
+        print(json.dumps({'action':'none','reason':'already certified','release':identity})); return 0
+    pr=open_pr_for_fingerprint(repo,fingerprint) if use_remote else None
+    if pr:
+        task['pr_number']=pr['number']
+        if not has_active_reservation(task):
+            task['status']='in_progress'
+        state['tasks'][fingerprint]=task
+        if use_remote and not dry_run: save_remote(repo,state,blob_sha,'Record active maintenance PR')
+        print(json.dumps({'action':'none','reason':'active maintenance PR exists','pr':pr['number'],'fingerprint':fingerprint})); return 0
+    if has_active_reservation(task):
+        print(json.dumps({'action':'none','reason':'active maintenance reservation exists','fingerprint':fingerprint,'status':task.get('status')})); return 0
+    if attempts>=3:
+        state['blocked'][fingerprint]={'reason':'retry budget exhausted','attempts':attempts,'release':identity}
+        issue=upsert_blocked_issue(repo,fingerprint,identity,attempts,dry_run) if use_remote else 'no-token'
+        if use_remote and not dry_run: save_remote(repo,state,blob_sha,'Block exhausted AGY maintenance')
+        print(json.dumps({'action':'blocked','reason':'retry budget exhausted','attempts':attempts,'issue':issue,'release':identity})); return 2
+
+    result={'action':'dispatch','release':identity,'fingerprint':fingerprint,'attempt':attempts+1,'dry_run':dry_run}
+    print(json.dumps(result,indent=2))
+    if dry_run: return 0
+    if not use_remote: print('GH token is required for live dispatch/state persistence',file=sys.stderr); return 1
+    # Reserve the retry before dispatching so crashes cannot restart an exhausted paid loop.
+    reservation_id=f"initial-{fingerprint}-{attempts+1}-{uuid.uuid4().hex[:12]}"
+    state['attempted'][fingerprint]={'count':attempts+1,'last_release':identity,'last_attempt':attempts+1}
+    task.update({'status':'reserved','attempt':attempts+1,'release':identity,'reservation_id':reservation_id})
+    state['tasks'][fingerprint]=task
+    save_remote(repo,state,blob_sha,f"Reserve AGY maintenance attempt {attempts+1}")
+    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest={digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}",'-f',f"reservation_id={reservation_id}"],check=False)
+    print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
+    if cp.returncode:
+        reconcile_dispatch_result(repo,fingerprint,reservation_id,cp)
+    return cp.returncode
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--dry-run',action='store_true'); p.add_argument('--repository',default='drolevar/agy-import'); p.add_argument('--state-file'); args=p.parse_args()
@@ -279,59 +426,6 @@ def main():
             ensure_state_branch(args.repository)
         state,blob_sha=remote_state(args.repository)
     else:
-        state=dict(EMPTY)
-    state['observed'][fingerprint]=identity
-
-    profiles=json.loads(Path('compatibility/certified-builds.json').read_text())
-    certified=any(b.get('version')==identity['version'] and b.get('archive_sha256')==digest for b in profiles.get('builds',[]))
-    if certified:
-        state['certified'][fingerprint]=identity
-        if use_remote and not args.dry_run: save_remote(args.repository,state,blob_sha,'Observe certified AGY release')
-        print(json.dumps({'action':'none','reason':'already certified','release':identity})); return 0
-
-    attempts=state['attempted'].get(fingerprint,{}).get('count',0)
-    task=state['tasks'].get(fingerprint,{})
-    if has_uncertain_reservation(task):
-        resolution,changed=resolve_uncertain_reservation(args.repository,state,fingerprint,dry_run=args.dry_run)
-        if changed and use_remote and not args.dry_run:
-            save_remote(args.repository,state,blob_sha,'Resolve uncertain maintenance dispatch')
-            if resolution=='active':
-                state,blob_sha=remote_state(args.repository)
-                task=state['tasks'].get(fingerprint,{})
-        outcome=task.get('terminal_outcome')
-        print(json.dumps({'action':'blocked' if resolution=='blocked' else 'none','reason':'dispatch uncertainty '+resolution,'fingerprint':fingerprint,'resolution':resolution,'outcome':outcome}))
-        if resolution!='active':
-            return 2 if resolution=='blocked' else 0
-    if fingerprint in state.get('blocked',{}):
-        print(json.dumps({'action':'blocked','reason':state['blocked'][fingerprint].get('reason','previously blocked'),'fingerprint':fingerprint,'attempts':attempts})); return 2
-    pr=open_pr_for_fingerprint(args.repository,fingerprint) if use_remote else None
-    if pr:
-        task['pr_number']=pr['number']
-        if not has_active_reservation(task):
-            task['status']='in_progress'
-        state['tasks'][fingerprint]=task
-        if use_remote and not args.dry_run: save_remote(args.repository,state,blob_sha,'Record active maintenance PR')
-        print(json.dumps({'action':'none','reason':'active maintenance PR exists','pr':pr['number'],'fingerprint':fingerprint})); return 0
-    if has_active_reservation(task):
-        print(json.dumps({'action':'none','reason':'active maintenance reservation exists','fingerprint':fingerprint,'status':task.get('status')})); return 0
-    if attempts>=3:
-        state['blocked'][fingerprint]={'reason':'retry budget exhausted','attempts':attempts,'release':identity}
-        issue=upsert_blocked_issue(args.repository,fingerprint,identity,attempts,args.dry_run) if use_remote else 'no-token'
-        if use_remote and not args.dry_run: save_remote(args.repository,state,blob_sha,'Block exhausted AGY maintenance')
-        print(json.dumps({'action':'blocked','reason':'retry budget exhausted','attempts':attempts,'issue':issue,'release':identity})); return 2
-
-    result={'action':'dispatch','release':identity,'fingerprint':fingerprint,'attempt':attempts+1,'dry_run':args.dry_run}
-    print(json.dumps(result,indent=2))
-    if args.dry_run: return 0
-    if not use_remote: print('GH token is required for live dispatch/state persistence',file=sys.stderr); return 1
-    # Reserve the retry before dispatching so crashes cannot restart an exhausted paid loop.
-    reservation_id=f"initial-{fingerprint}-{attempts+1}-{uuid.uuid4().hex[:12]}"
-    state['attempted'][fingerprint]={'count':attempts+1,'last_release':identity,'last_attempt':attempts+1}
-    state['tasks'][fingerprint]={'status':'reserved','attempt':attempts+1,'release':identity,'reservation_id':reservation_id}
-    save_remote(args.repository,state,blob_sha,f"Reserve AGY maintenance attempt {attempts+1}")
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',args.repository,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest={digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}",'-f',f"reservation_id={reservation_id}"],check=False)
-    print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
-    if cp.returncode:
-        reconcile_dispatch_result(args.repository,fingerprint,reservation_id,cp)
-    return cp.returncode
+        state=empty_state()
+    return process_release(args.repository,identity,state,blob_sha,use_remote,args.dry_run)
 if __name__=='__main__': sys.exit(main())
