@@ -61,7 +61,22 @@
       }
     }
   },
-  "blocked": {},
+  "blocked": {
+    "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
+      "attempts": 2,
+      "reason": "repair_success_no_new_head",
+      "release": {
+        "asset_digest": "45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
+        "asset_name": "agy_cli_linux_x64.tar.gz",
+        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.21/agy_cli_linux_x64.tar.gz",
+        "published_at": "2026-12-01T07:58:47Z",
+        "tag": "1.5.21",
+        "version": "1.5.21"
+      },
+      "run_id": 47183546692,
+      "run_url": "https://github.com/drolevar/agy-import/actions/runs/47183546692"
+    }
+  },
   "certified": {
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "asset_digest": "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
@@ -234,16 +249,6 @@
       "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/46445057124"
     },
     "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
-      "active_repair": {
-        "attempt": 2,
-        "head_sha": "6b1da827398fa7d61d993663f4731bdfea1507f3",
-        "reservation_id": "repair-1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b-2-15fb3063cf7b",
-        "run_id": 47183546692,
-        "status": "dispatched",
-        "triggers": [
-          "review:review-6176756813"
-        ]
-      },
       "attempt": 2,
       "base_refreshes": {
         "3e7f9337473589576ab1a5c51fe96166234e06bf:703e72abbf0ec93439b409b71e0321c2790b8f4e": {
@@ -275,8 +280,10 @@
         "aa8e9170ee8cbd13797e5bdd09005ebfb952b5d5c3c611d39ac1d7c29d30e478": {
           "attempt": 2,
           "head_sha": "6b1da827398fa7d61d993663f4731bdfea1507f3",
+          "outcome": "repair_success_no_new_head",
           "reason": "review",
           "reservation_id": "repair-1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b-2-15fb3063cf7b",
+          "terminal_run_id": 47183546692,
           "trigger_id": "review-6176756813"
         }
       },
@@ -293,13 +300,13 @@
       },
       "run_id": 47183546692,
       "run_url": "https://github.com/drolevar/agy-import/actions/runs/47183546692",
-      "status": "dispatched",
-      "terminal_at": "2026-12-01T22:53:06.205602+00:00",
+      "status": "repair_no_output",
+      "terminal_at": "2026-12-03T19:23:53.939943+00:00",
       "terminal_conclusion": "success",
-      "terminal_kind": "initial",
-      "terminal_outcome": "agent_completed_pr",
-      "terminal_run_id": 46763101686,
-      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/46763101686"
+      "terminal_kind": "repair",
+      "terminal_outcome": "repair_success_no_new_head",
+      "terminal_run_id": 47183546692,
+      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47183546692"
     },
     "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b": {
       "attempt": 1,
