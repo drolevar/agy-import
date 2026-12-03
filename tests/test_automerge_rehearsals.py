@@ -80,7 +80,8 @@ def outcome(output):
 
 
 class AutomergeRehearsal(unittest.TestCase):
-    def run_case(self, *, pr=None, reviews=None, followups=(), response=None, policy_code=0):
+    def run_case(self, *, pr=None, reviews=None, followups=(), response=None, policy_code=0,
+                 expected_head=None, allow_deferred=True, actionable=False):
         snapshots = [pr or eligible_pr(), *followups]
         reviews = [copy.deepcopy(APPROVAL)] if reviews is None else reviews
         response = merge_response() if response is None else response
@@ -108,8 +109,13 @@ class AutomergeRehearsal(unittest.TestCase):
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(automerge, 'gh', side_effect=fake_gh) as gh, \
                 mock.patch.object(automerge.subprocess, 'run', return_value=cp(code=policy_code)) as policy, \
+                mock.patch('maintenance_repair.actionable_review', return_value=(actionable, 'controlled review finding')), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = automerge.main()
+            if expected_head is None:
+                code = automerge.main()
+            else:
+                code = automerge.merge_candidate('drolevar/agy-import', '7', '/tmp/policy', BASE,
+                                                expected_head=expected_head, allow_deferred=allow_deferred)
         return code, out.getvalue(), gh, policy
 
     def mutations(self, gh):
@@ -263,85 +269,148 @@ class AutomergeRehearsal(unittest.TestCase):
                 self.assertEqual(self.mutations(gh), [])
                 policy.assert_called_once()
 
+    def test_changed_head_invalidates_heartbeat_merge_candidate(self):
+        code, out, gh, policy = self.run_case(pr=eligible_pr(headRefOid=OTHER_HEAD), expected_head=HEAD)
+        self.assertEqual(code, 0)
+        self.assertEqual(outcome(out)['outcome'], 'head_changed')
+        self.assertEqual(self.mutations(gh), [])
+        policy.assert_not_called()
 
-class AutomergeWorkflowRehearsal(unittest.TestCase):
-    def run_wrapper(self, snapshots):
-        workflow = (ROOT / '.github/workflows/maintenance-automerge.yml').read_text()
-        script = textwrap.dedent(workflow.split('        run: |\n', 1)[1])
+    def test_changed_base_invalidates_heartbeat_merge_candidate(self):
+        code, out, gh, policy = self.run_case(pr=eligible_pr(baseRefOid=OTHER_HEAD), expected_head=HEAD)
+        self.assertEqual(code, 0)
+        self.assertEqual(outcome(out)['outcome'], 'base_changed')
+        self.assertEqual(self.mutations(gh), [])
+        policy.assert_not_called()
+
+    def test_later_approval_supersedes_same_reviewer_changes_request(self):
+        reviews = [{**APPROVAL, 'id': 1, 'state': 'CHANGES_REQUESTED',
+                    'submitted_at': '2026-12-03T10:00:00Z'},
+                   {**APPROVAL, 'id': 2, 'submitted_at': '2026-12-03T10:10:00Z'}]
+        code, out, gh, _ = self.run_case(reviews=reviews, expected_head=HEAD)
+        self.assertEqual(code, 0)
+        self.assert_guarded_mutation(gh, 'mergePullRequest')
+        self.assertEqual(outcome(out)['outcome'], 'merged_by_controller')
+
+    def test_later_actionable_commented_review_blocks_existing_approval(self):
+        reviews = [{**APPROVAL, 'id': 1, 'submitted_at': '2026-12-03T10:00:00Z'},
+                   {**APPROVAL, 'id': 2, 'state': 'COMMENTED',
+                    'submitted_at': '2026-12-03T10:10:00Z'}]
+        code, out, gh, _ = self.run_case(reviews=reviews, expected_head=HEAD, actionable=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.mutations(gh), [])
+        self.assertTrue(json.loads(out)['actionable_review'])
+        self.assertFalse(json.loads(out)['copilot_current_approval'])
+
+    def test_heartbeat_never_enables_deferred_merge(self):
+        for state in ('BLOCKED', 'BEHIND', 'UNSTABLE'):
+            with self.subTest(state=state):
+                code, out, gh, _ = self.run_case(pr=eligible_pr(mergeStateStatus=state),
+                                               expected_head=HEAD, allow_deferred=False)
+                self.assertEqual(code, 0)
+                self.assertEqual(self.mutations(gh), [])
+                self.assertEqual(outcome(out)['outcome'], 'not_ready')
+
+
+class HeartbeatWorkflowRehearsal(unittest.TestCase):
+    WORKFLOWS = ('check-agy-release.yml', 'maintenance-automerge.yml',
+                 'maintenance-repair.yml', 'maintenance-reconcile.yml')
+
+    def shell(self, filename):
+        workflow = (ROOT / '.github/workflows' / filename).read_text()
+        lines = workflow.splitlines()
+        index = next(i for i, line in enumerate(lines) if line.strip() == 'run: |')
+        indent = len(lines[index]) - len(lines[index].lstrip())
+        body = []
+        for line in lines[index + 1:]:
+            if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                break
+            body.append(line)
+        return workflow, textwrap.dedent('\n'.join(body))
+
+    def run_wrapper(self, *, filename='maintenance-automerge.yml', token='synthetic-fixture-token',
+                    dry_run='', deployed=True, controller_exit=0):
+        workflow, script = self.shell(filename)
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
+            trusted = directory / 'trusted-main'
+            trusted.mkdir()
+            scripts = trusted / 'scripts'
+            scripts.mkdir()
+            trace = directory / 'controller.json'
+            pr_executed = directory / 'pr-executed'
+            untrusted = directory / 'untrusted-pr' / 'scripts'
+            untrusted.mkdir(parents=True)
+            (untrusted / 'maintenance_pipeline.py').write_text(
+                'from pathlib import Path\nPath(' + repr(str(pr_executed)) + ').write_text("executed")\n')
+            if deployed:
+                (scripts / 'maintenance_pipeline.py').write_text(textwrap.dedent("""\
+                    import json, os, pathlib, sys
+                    pathlib.Path(os.environ['CONTROLLER_TRACE']).write_text(json.dumps({
+                        'args': sys.argv[1:], 'cwd': os.getcwd(),
+                        'enabled': os.environ['MAINTENANCE_ENABLED'],
+                        'repo': os.environ['GH_REPO']}))
+                    sys.exit(int(os.environ['CONTROLLER_EXIT']))
+                    """))
             bin_dir = directory / 'bin'
             bin_dir.mkdir()
-            gh = bin_dir / 'gh'
-            gh.write_text(textwrap.dedent('''\
-                #!/usr/bin/env python3
-                import json, os, pathlib, sys
-                args = sys.argv[1:]
-                assert args[:2] == ['pr', 'view'], args
-                counter = pathlib.Path(os.environ['READ_COUNTER'])
-                index = int(counter.read_text()) if counter.exists() else 0
-                fixtures = json.loads(os.environ['FIXTURE_PRS'])
-                assert index < len(fixtures), 'unexpected extra PR read'
-                pr = fixtures[index]
-                counter.write_text(str(index + 1))
-                if '--jq' not in args:
-                    print(json.dumps(pr))
-                elif args[args.index('--jq') + 1] == '.state':
-                    print(pr['state'])
-                else:
-                    assert args[args.index('--json') + 1] == 'state,baseRefOid,headRefName', args
-                    print('\\t'.join(pr[field] for field in ('state', 'baseRefOid', 'headRefName')))
-                '''))
-            git = bin_dir / 'git'
-            git.write_text(textwrap.dedent('''\
-                #!/bin/sh
-                printf "%s\\n" "$*" >> "$GIT_CALLS"
-                case "$1" in
-                  show) echo '# unused trusted policy fixture'; exit 0 ;;
-                  fetch) exit 42 ;;
-                  *) exit 99 ;;
-                esac
-                '''))
-            gh.chmod(0o755)
-            git.chmod(0o755)
-            calls = directory / 'git-calls'
+            calls = directory / 'unexpected-transport'
+            for command in ('gh', 'git'):
+                executable = bin_dir / command
+                executable.write_text('#!/bin/sh\nprintf "%s\n" "$*" >> "$UNEXPECTED_TRANSPORT"\nexit 99\n')
+                executable.chmod(0o755)
             env = {'PATH': str(bin_dir) + os.pathsep + os.environ['PATH'],
-                   'GH_REPO': 'drolevar/agy-import', 'REVIEW_PR_NUMBER': '7',
-                   'RUN_JSON': '[]', 'RUNNER_TEMP': temporary,
-                   'FIXTURE_PRS': json.dumps(snapshots),
-                   'READ_COUNTER': str(directory / 'read-counter'),
-                   'GIT_CALLS': str(calls), 'PYTHONDONTWRITEBYTECODE': '1'}
-            result = subprocess.run(['bash', '-c', script], cwd=ROOT, env=env,
+                   'GH_REPO': 'drolevar/agy-import', 'GH_TOKEN': token,
+                   'MAINTENANCE_ENABLED': 'true', 'AUTO_RELEASE_ENABLED': 'true',
+                   'REQUESTED_DRY_RUN': dry_run, 'CONTROLLER_TRACE': str(trace),
+                   'CONTROLLER_EXIT': str(controller_exit),
+                   'PR_HEAD': str(untrusted.parent), 'GITHUB_HEAD_REF': str(untrusted.parent),
+                   'UNEXPECTED_TRANSPORT': str(calls), 'PYTHONDONTWRITEBYTECODE': '1'}
+            result = subprocess.run(['bash', '-c', script], cwd=trusted, env=env,
                                     capture_output=True, text=True, timeout=10)
-            git_calls = calls.read_text().splitlines() if calls.exists() else []
-        return result, git_calls
+            observed = json.loads(trace.read_text()) if trace.exists() else None
+            if observed:
+                self.assertEqual(observed['cwd'], str(trusted))
+            self.assertFalse(pr_executed.exists(), 'PR-provided controller was executed')
+            self.assertFalse(calls.exists(), 'wrapper performed an unexpected Git/GitHub operation')
+        return result, observed, workflow
 
-    def test_non_open_pr_stops_before_fetching_a_deleted_source_branch(self):
-        for pr in (merged_pr(), eligible_pr(state='CLOSED')):
-            with self.subTest(state=pr['state']):
-                result, git_calls = self.run_wrapper([pr, pr])
+    def test_every_wakeup_uses_the_same_trusted_controller_wrapper(self):
+        bodies = []
+        for filename in self.WORKFLOWS:
+            with self.subTest(workflow=filename):
+                workflow, body = self.shell(filename)
+                bodies.append(body)
+                self.assertIn('ref: main', workflow)
+                self.assertIn('fetch-depth: 0', workflow)
+                self.assertIn('group: agy-maintenance-controller', workflow)
+                result, observed, _ = self.run_wrapper(filename=filename)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(git_calls, [])
-                report = outcome(result.stdout) if pr['state'] == 'MERGED' else json.loads(result.stdout)
-                self.assertFalse(report['merge'])
-                if pr['state'] == 'MERGED':
-                    self.assertEqual(report['outcome'], 'already_merged')
-                    self.assertEqual(report['merge_commit'], MERGE)
-                else:
-                    for success in ('already_merged', 'recovered_merge', 'merged_by_controller'):
-                        self.assertNotIn(success, result.stdout)
+                self.assertEqual(observed['args'], [])
+                self.assertEqual(observed['repo'], 'drolevar/agy-import')
+        self.assertTrue(all(body == bodies[0] for body in bodies))
 
-    def test_source_branch_deleted_during_fetch_is_reconciled_only_after_merge(self):
-        result, git_calls = self.run_wrapper([eligible_pr(), merged_pr(), merged_pr()])
+    def test_requested_dry_run_reaches_the_trusted_controller(self):
+        result, observed, _ = self.run_wrapper(dry_run='true')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(sum(call.startswith('fetch ') for call in git_calls), 1)
-        self.assertEqual(outcome(result.stdout)['outcome'], 'already_merged')
-        self.assertEqual(outcome(result.stdout)['merge_commit'], MERGE)
+        self.assertEqual(observed['args'], ['--dry-run'])
 
-    def test_fetch_failure_while_still_open_remains_a_failure(self):
-        result, git_calls = self.run_wrapper([eligible_pr(), eligible_pr()])
-        self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
-        self.assertEqual(sum(call.startswith('fetch ') for call in git_calls), 1)
+    def test_missing_token_stops_before_controller_execution(self):
+        result, observed, _ = self.run_wrapper(token='')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIsNone(observed)
+        self.assertIn('no maintenance mutations', result.stdout)
+
+    def test_missing_trusted_controller_does_not_fall_back_to_pr_code(self):
+        result, observed, _ = self.run_wrapper(deployed=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIsNone(observed)
+        self.assertIn('not deployed on main yet', result.stdout)
+
+    def test_controller_failure_is_not_reported_as_wrapper_success(self):
+        result, observed, _ = self.run_wrapper(controller_exit=42)
+        self.assertEqual(result.returncode, 42)
+        self.assertIsNotNone(observed)
 
 
 if __name__ == '__main__':

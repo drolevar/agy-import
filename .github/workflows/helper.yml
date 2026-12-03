@@ -44,6 +44,7 @@ jobs:
           count=0
           harness="scripts/native_certification.py"
           validator="scripts/validate_compatibility_evidence.py"
+          bundle="scripts/release_bundle.py"
           if [[ "${GITHUB_HEAD_REF:-}" == maintenance/agy-* ]]; then
             git fetch --depth=1 origin main
             if git cat-file -e origin/main:scripts/native_certification.py 2>/dev/null; then
@@ -54,7 +55,10 @@ jobs:
               git show origin/main:scripts/validate_compatibility_evidence.py > "$RUNNER_TEMP/validate_compatibility_evidence.py"
               validator="$RUNNER_TEMP/validate_compatibility_evidence.py"
             fi
+            git show origin/main:scripts/release_bundle.py > "$RUNNER_TEMP/release_bundle.py"
+            bundle="$RUNNER_TEMP/release_bundle.py"
           fi
+          python3 "$bundle" version --helper "$RUNNER_TEMP/agy-import" --intent release/intent.json
           while IFS= read -r candidate; do
             count=$((count+1))
             version="$(jq -r .version <<<"$candidate")"
@@ -87,6 +91,20 @@ jobs:
           else
             python3 "$validator" --compatibility compatibility --evidence-dir "$RUNNER_TEMP/certification-evidence" --helper "$RUNNER_TEMP/agy-import"
           fi
+          # Trusted CI generates current provenance. Committing this run URL
+          # would change the head being certified and create an evidence loop.
+          python3 "$bundle" create \
+            --helper "$RUNNER_TEMP/agy-import" --compatibility compatibility \
+            --evidence-dir "$RUNNER_TEMP/certification-evidence" --intent release/intent.json \
+            --commit "$(git rev-parse HEAD)" --repository "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --harness "$harness" --assets-dir "$RUNNER_TEMP/certified-helper-candidate"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: certified-helper-candidate
+          path: ${{ runner.temp }}/certified-helper-candidate
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

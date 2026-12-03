@@ -1,38 +1,56 @@
 name: check-agy-release
 
 on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Inspect and test without dispatching live AI maintenance
+        description: Inspect the complete queue without mutations or paid dispatch
         type: boolean
         default: true
 
 permissions:
   contents: read
-  actions: write
-  issues: write
+  actions: read
+  pull-requests: read
 
+# Every trigger shares the same short controller lock. Child AI/release runs
+# execute separately; no controller waits while holding this slot.
 concurrency:
-  group: agy-release-maintenance-allocation
+  group: agy-maintenance-controller
   cancel-in-progress: false
 
 jobs:
-  detect:
+  reconcile:
+    if: vars.MAINTENANCE_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: {persist-credentials: false}
-      - name: Inspect upstream release and dispatch at most one maintenance run
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+      - name: Reconcile trusted maintenance queue
         env:
           GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          MAINTENANCE_ENABLED: ${{ vars.MAINTENANCE_ENABLED }}
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+          REQUESTED_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python3 scripts/check_agy_release.py --dry-run
-          elif [ "${{ vars.MAINTENANCE_ENABLED }}" != "true" ]; then
-            echo 'MAINTENANCE_ENABLED is not true; live dispatch skipped'
-            python3 scripts/check_agy_release.py --dry-run
-          else
-            python3 scripts/check_agy_release.py
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'GH_AW_GITHUB_TOKEN is not configured; no maintenance mutations'
+            exit 0
           fi
+          # During review of the bootstrap infrastructure PR, trusted main may
+          # still lack the new controller. Never run the PR's copy instead.
+          if [ ! -f scripts/maintenance_pipeline.py ]; then
+            echo 'Trusted heartbeat is not deployed on main yet'
+            exit 0
+          fi
+          args=()
+          if [ "$REQUESTED_DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 scripts/maintenance_pipeline.py "${args[@]}"

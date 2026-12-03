@@ -2,33 +2,50 @@ name: maintenance-reconcile
 
 on:
   workflow_run:
-    workflows: ["agy-maintenance"]
+    workflows: ["agy-maintenance", "Publish helper maintenance release"]
     types: [completed]
 
 permissions:
   contents: read
   actions: read
-  issues: write
+  pull-requests: read
 
+# Every trigger shares the same short controller lock. Child AI/release runs
+# execute separately; no controller waits while holding this slot.
 concurrency:
-  group: maintenance-reconcile-${{ github.event.workflow_run.id }}
+  group: agy-maintenance-controller
   cancel-in-progress: false
 
 jobs:
   reconcile:
-    if: vars.MAINTENANCE_ENABLED == 'true'
+    if: vars.MAINTENANCE_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           ref: main
-      - name: Reconcile terminal maintenance reservation
+          fetch-depth: 0
+      - name: Reconcile trusted maintenance queue
         env:
           GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          RUN_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
-        run: python3 scripts/maintenance_reconcile.py
+          MAINTENANCE_ENABLED: ${{ vars.MAINTENANCE_ENABLED }}
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+          REQUESTED_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'GH_AW_GITHUB_TOKEN is not configured; no maintenance mutations'
+            exit 0
+          fi
+          # During review of the bootstrap infrastructure PR, trusted main may
+          # still lack the new controller. Never run the PR's copy instead.
+          if [ ! -f scripts/maintenance_pipeline.py ]; then
+            echo 'Trusted heartbeat is not deployed on main yet'
+            exit 0
+          fi
+          args=()
+          if [ "$REQUESTED_DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 scripts/maintenance_pipeline.py "${args[@]}"
