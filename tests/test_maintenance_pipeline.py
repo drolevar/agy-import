@@ -5,7 +5,9 @@ import copy
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -435,7 +437,14 @@ class HeartbeatSequenceTest(unittest.TestCase):
         world=World()
         world.snapshots[18].update({'behind':True,'protected_base_differences':['scripts/maintenance_pipeline.py']})
         before=copy.deepcopy(world.state)
-        self.assertEqual(world.tick(dry_run=True)['status'],'infrastructure_refresh_would_refresh')
+        result=world.tick(dry_run=True)
+        self.assertEqual(result['status'],'infrastructure_refresh_would_refresh')
+        self.assertEqual(result['active_fingerprint'],fp(21))
+        self.assertEqual(result['proposed_queue'],[
+            {'fingerprint':fp(21),'pr_number':18,'attempts_consumed':1},
+            {'fingerprint':fp(22),'pr_number':19,'attempts_consumed':1},
+            {'fingerprint':fp(23),'pr_number':None,'attempts_consumed':0},
+        ])
         self.assertEqual(world.state,before)
         self.assertEqual(world.mutations,[])
         self.assertEqual(world.saves,[])
@@ -481,6 +490,30 @@ class HeartbeatSequenceTest(unittest.TestCase):
         self.assertEqual(world.state['attempted'][fp(22)]['count'],2)
         self.assertEqual(sum(m[:2]==['workflow','run'] for m in world.mutations),1)
 
+    def test_allowed_conflict_refresh_dispatches_only_after_the_new_head_is_visible(self):
+        world=World()
+        world.snapshots[18]['behind']=True
+        world.update_result=cp('',1,'HTTP 422: merge conflict')
+        refreshed='e'*40
+        with mock.patch.object(pipeline,'prepare_conflict_merge',
+                               return_value=(refreshed,['release/intent.json'])) as prepare, \
+                mock.patch.object(pipeline,'git',return_value=cp()) as git:
+            first=world.tick()
+            self.assertEqual(first['status'],'conflict_refresh_requested')
+            self.assertEqual(world.tick()['status'],'base_refresh_waiting')
+            prepare.assert_called_once_with(HEAD21,MAIN)
+            self.assertEqual(len([call for call in git.call_args_list if 'push' in call.args]),1)
+            self.assertIn('--force-with-lease=refs/heads/maintenance/agy-1.5.21:'+HEAD21,
+                          git.call_args.args)
+        self.assertEqual(world.state['attempted'][fp(21)]['count'],1)
+        world.prs[18]['headRefOid']=refreshed
+        world.snapshots[18].update({'head':refreshed,'behind':False})
+        result=world.tick()
+        self.assertEqual(result['status'],'integration_repair')
+        self.assertIn('release/intent.json',result['reasons'][0])
+        self.assertEqual(world.state['attempted'][fp(21)]['count'],2)
+        self.assertEqual(sum(m[:2]==['workflow','run'] for m in world.mutations),1)
+
 
 class PipelineMetadataTest(unittest.TestCase):
     def test_current_candidate_has_exact_next_version_and_cumulative_support(self):
@@ -521,13 +554,60 @@ class PipelineMetadataTest(unittest.TestCase):
 
 
 class TrustedGitInspectionTest(unittest.TestCase):
+    def test_conflict_refresh_preserves_both_parents_and_refuses_protected_renames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def local_git(*args, check=True, **kwargs):
+                return subprocess.run(['git', '-C', directory, *args], check=check,
+                                      capture_output=True, text=True, **kwargs)
+
+            def write(path, value):
+                file = Path(directory, path)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(value)
+
+            def commit(message):
+                local_git('add', '.')
+                local_git('commit', '-qm', message)
+                return local_git('rev-parse', 'HEAD').stdout.strip()
+
+            local_git('init', '-qb', 'main')
+            local_git('config', 'user.email', 'test@example.invalid')
+            local_git('config', 'user.name', 'test')
+            write('release/intent.json', 'base\n')
+            write('.github/workflows/release.yml', 'a protected workflow\n')
+            base = commit('base')
+            local_git('switch', '-qc', 'maintenance')
+            write('release/intent.json', 'next candidate\n')
+            head = commit('candidate')
+            local_git('switch', '-q', 'main')
+            write('release/intent.json', 'already released\n')
+            write('docs/release-notes/v0.1.2.md', 'preserve this\n')
+            main = commit('first release')
+            self.assertEqual(local_git('merge-tree', '--write-tree', head, main, check=False).returncode, 1)
+            with mock.patch.object(pipeline, 'git', side_effect=local_git):
+                merge, paths = pipeline.prepare_conflict_merge(head, main)
+                self.assertEqual(paths, ['release/intent.json'])
+                self.assertEqual(local_git('show', '-s', '--format=%P', merge).stdout.strip(), f'{head} {main}')
+                self.assertEqual(local_git('show', f'{merge}:release/intent.json').stdout, 'next candidate\n')
+                self.assertEqual(local_git('show', f'{merge}:docs/release-notes/v0.1.2.md').stdout, 'preserve this\n')
+                local_git('switch', '-q', 'maintenance')
+                local_git('mv', '.github/workflows/release.yml', 'release/workflow.yml')
+                bad_head = commit('protected rename')
+                with self.assertRaisesRegex(RuntimeError, 'protected'):
+                    pipeline.prepare_conflict_merge(bad_head, main)
+                policy = ROOT / '.github/maintenance/validate_pr_policy.py'
+                checked = subprocess.run([sys.executable, str(policy), base, bad_head],
+                                         cwd=directory, capture_output=True, text=True)
+                self.assertNotEqual(checked.returncode, 0)
+                self.assertIn('.github/workflows/release.yml', checked.stdout)
+
     def test_git_snapshot_reads_objects_without_checkout_or_execution(self):
         world=World(); commands=[]
         def git(*args,check=True):
             commands.append(args)
             if args[0]=='fetch': return cp()
             if args[0]=='rev-parse': return cp(MAIN if args[1].endswith('/main') else HEAD21)
-            if args[0]=='diff': return cp('compatibility/certified-builds.json\nrelease/intent.json\n')
+            if args[0]=='diff': return cp('compatibility/certified-builds.json\0release/intent.json\0')
             if args[0]=='merge-base': return cp()
             if args[0]=='show':
                 ref,path=args[1].split(':',1)

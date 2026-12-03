@@ -53,8 +53,28 @@ def expected_assets(asset_dir, commit, tag, repository=None):
 
 
 def release_info(repo,tag,missing_ok=False):
-    result=gh_json(['api',f'repos/{repo}/releases/tags/{quote(tag,safe="")}'],missing_ok=missing_ok)
-    if result is None: return None
+    result=gh_json(['api',f'repos/{repo}/releases/tags/{quote(tag,safe="")}'],missing_ok=True)
+    if result is None:
+        # The REST tag endpoint only finds published releases. Look up a draft
+        # by its pending tag, as gh release does, then get its asset inventory.
+        owner,name=repo.split('/',1)
+        query=('query($owner:String!,$name:String!,$tag:String!){repository(owner:$owner,name:$name)'
+               '{release(tagName:$tag){databaseId}}}')
+        payload=gh_json(['api','graphql','-f',f'query={query}','-f',f'owner={owner}',
+                         '-f',f'name={name}','-f',f'tag={tag}'])
+        repository=(payload.get('data') or {}).get('repository')
+        if payload.get('errors') or not isinstance(repository,dict) or 'release' not in repository:
+            raise RuntimeError('could not verify pending release tag')
+        candidate=repository['release']
+        if candidate is None:
+            if missing_ok: return None
+            raise RuntimeError(f'release {tag} not found')
+        release_id=candidate.get('databaseId')
+        if type(release_id) is not int or release_id<1:
+            raise RuntimeError('pending release has no valid database ID')
+        result=gh_json(['api',f'repos/{repo}/releases/{release_id}'])
+        if result.get('id')!=release_id or result.get('tag_name')!=tag:
+            raise RuntimeError('pending release ID or tag mismatch')
     # Normalize API and existing controller-test shapes in one place.
     return {**result,'isDraft':result.get('isDraft',result.get('draft')),
             'targetCommitish':result.get('targetCommitish',result.get('target_commitish'))}

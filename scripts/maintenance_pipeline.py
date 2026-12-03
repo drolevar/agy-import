@@ -35,8 +35,8 @@ def gh(args, check=True):
     return state_store.gh(args, check=check)
 
 
-def git(*args, check=True):
-    cp = subprocess.run(['git', *args], capture_output=True, text=True)
+def git(*args, check=True, env=None):
+    cp = subprocess.run(['git', *args], capture_output=True, text=True, env=env)
     if check and cp.returncode:
         raise RuntimeError(cp.stderr or cp.stdout or 'git operation failed')
     return cp
@@ -167,6 +167,10 @@ def allowed_path(path):
     return (path in EXACT_ALLOWED or path.startswith(ALLOWED)) and not path.endswith(('/AGENTS.md', '/CLAUDE.md'))
 
 
+def changed_paths(*refs):
+    return [path for path in git('diff', '--name-only', '--no-renames', '-z', *refs, '--').stdout.split('\0') if path]
+
+
 def git_snapshot(number, expected_head):
     """Fetch full ancestry, then inspect data only. Never checkout/execute the PR."""
     git('fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main',
@@ -175,10 +179,10 @@ def git_snapshot(number, expected_head):
     head = git('rev-parse', f'refs/remotes/maintenance/{int(number)}').stdout.strip()
     if head != expected_head:
         return {'head_changed': True}
-    changed = git('diff', '--name-only', main + '...' + head).stdout.splitlines()
+    changed = changed_paths(main + '...' + head)
     if not changed or any(not allowed_path(path) for path in changed):
         raise RuntimeError('trusted automated-maintenance path policy refused PR')
-    protected = [p for p in git('diff', '--name-only', main, head).stdout.splitlines() if not allowed_path(p)]
+    protected = [p for p in changed_paths(main, head) if not allowed_path(p)]
     return {'head': head, 'main': main, 'behind': git('merge-base', '--is-ancestor', main, head, check=False).returncode != 0,
             'protected_base_differences': protected,
             'intent': git_json(head, 'release/intent.json'),
@@ -217,6 +221,60 @@ def metadata_errors(snapshot, fp, state):
 def persist(repo, state, blob, message, dry_run):
     if not dry_run:
         state_store.save_remote(repo, state, blob, message)
+
+
+def prepare_conflict_merge(head, base):
+    """Keep both parents and retain candidate versions of allowed conflict files."""
+    if any(not allowed_path(path) for path in changed_paths(base + '...' + head)):
+        raise RuntimeError('candidate includes a protected path')
+    preview = git('merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', head, base, check=False)
+    tree, *conflicts = preview.stdout.rstrip('\0').split('\0')
+    if preview.returncode != 1 or not SHA.fullmatch(tree) or not conflicts:
+        raise RuntimeError('expected a reproducible Git merge conflict')
+    if any(not allowed_path(path) for path in conflicts):
+        raise RuntimeError('base refresh conflicts on a protected path')
+    with tempfile.TemporaryDirectory() as directory:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(directory) / 'index'))
+        git('read-tree', tree, env=env)
+        for path in conflicts:
+            entry = git('ls-tree', '-z', head, '--', ':(literal)' + path).stdout.rstrip('\0')
+            if not entry:
+                git('update-index', '--force-remove', '--', path, env=env)
+                continue
+            metadata, name = entry.split('\t', 1)
+            mode, kind, oid = metadata.split()
+            if kind != 'blob' or mode not in {'100644', '100755'} or name != path:
+                raise RuntimeError('unsupported conflict artifact: ' + path)
+            git('update-index', '--add', '--cacheinfo', f'{mode},{oid},{path}', env=env)
+        resolved = git('write-tree', env=env).stdout.strip()
+    if any(not allowed_path(path) for path in changed_paths(base, resolved)):
+        raise RuntimeError('prepared base refresh would modify a protected path')
+    merge = git('-c', 'user.name=agy-import maintenance controller',
+                '-c', 'user.email=actions@users.noreply.github.com',
+                'commit-tree', resolved, '-p', head, '-p', base,
+                '-m', 'Refresh maintenance base for bounded conflict repair').stdout.strip()
+    return merge, conflicts
+
+
+def publish_conflict_merge(repo, fp, pr, snapshot, state, blob, dry_run):
+    head, base = snapshot['head'], snapshot['main']
+    if dry_run:
+        return {'status': 'would_refresh_conflict_ancestry', 'fingerprint': fp}
+    task = state['tasks'][fp]
+    try:
+        merge, paths = prepare_conflict_merge(head, base)
+    except RuntimeError as error:
+        return block(repo, fp, state, blob, str(error), False)
+    ref = 'refs/heads/' + pr['headRefName']
+    git('check-ref-format', ref)
+    task['base_refreshes'][head + ':' + base].update({'status': 'conflict_merge_reserved', 'checks': 0})
+    task['conflict_refresh'] = {'head': merge, 'previous_head': head, 'base': base, 'paths': paths}
+    persist(repo, state, blob, 'Reserve allowed-path maintenance conflict refresh', False)
+    cp = git('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
+             'push', '--no-verify', f'--force-with-lease={ref}:{head}', 'origin', f'{merge}:{ref}',
+             check=False, env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
+    return {'status': 'conflict_refresh_requested' if cp.returncode == 0 else 'conflict_refresh_uncertain',
+            'fingerprint': fp, 'head': merge, 'previous_head': head, 'paths': paths}
 
 
 def refresh_branch(repo, fp, pr, snapshot, state, blob, dry_run):
@@ -415,6 +473,19 @@ def tick(repo, dry_run=False):
         persist(repo, state, blob, 'Admit and select serialized maintenance work', dry_run)
         if not dry_run:
             state, blob = state_store.remote_state(repo)
+    result = reconcile_queue(repo, state, blob, mapped, dry_run)
+    if dry_run:
+        pipeline = state['pipeline']
+        result['active_fingerprint'] = pipeline.get('active_fingerprint')
+        result['proposed_queue'] = [
+            {'fingerprint': fp, 'pr_number': state['tasks'].get(fp, {}).get('pr_number'),
+             'attempts_consumed': state['attempted'].get(fp, {}).get('count', 0)}
+            for fp in pipeline['queue']
+        ]
+    return result
+
+
+def reconcile_queue(repo, state, blob, mapped, dry_run):
     pipeline = state['pipeline']
     fp = pipeline.get('active_fingerprint')
     if not fp:
@@ -469,15 +540,20 @@ def tick(repo, dry_run=False):
         return {'status': 'head_changed', 'pr': number}
     if snapshot['behind']:
         outcome = refresh_branch(repo, fp, pr, snapshot, state, blob, dry_run)
-        if outcome != 'conflict':
-            if outcome in {'blocked', 'rejected', 'uncertain'}:
-                if not dry_run:
-                    state, blob = state_store.remote_state(repo)
-                return block(repo, fp, state, blob, 'Maintenance base refresh is ' + outcome + '; inspect its persisted receipt.', dry_run)
-            return {'status': 'base_refresh_' + outcome, 'fingerprint': fp}
+        if outcome == 'conflict':
+            if not dry_run:
+                state, blob = state_store.remote_state(repo)
+            return publish_conflict_merge(repo, fp, pr, snapshot, state, blob, dry_run)
+        if outcome in {'blocked', 'rejected', 'uncertain'}:
+            if not dry_run:
+                state, blob = state_store.remote_state(repo)
+            return block(repo, fp, state, blob, 'Maintenance base refresh is ' + outcome + '; inspect its persisted receipt.', dry_run)
+        return {'status': 'base_refresh_' + outcome, 'fingerprint': fp}
     errors = metadata_errors(snapshot, fp, state)
-    if snapshot['behind']:
-        errors.insert(0, 'PR conflicts with current main ' + snapshot['main'] + '; repair only allowed paths and preserve current main changes')
+    refresh = task.get('conflict_refresh') or {}
+    if refresh.get('head') == snapshot['head']:
+        errors.insert(0, 'Reconcile previously conflicting paths with main at ' + refresh['base'] +
+                      ': ' + ', '.join(refresh['paths']) + '. Preserve both released functionality and the incoming candidate.')
     if errors:
         context = json.dumps({'current_main': snapshot['main'], 'required_repairs': errors,
                               'already_certified_builds': snapshot['main_builds']}, sort_keys=True)

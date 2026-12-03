@@ -72,7 +72,11 @@ part of this rollout. Observe this bounded sequence:
    untouched and published 1.5.18/1.5.20 are not recreated.
 2. Refresh adopted branches across the infrastructure update through the trusted
    server-side operation. A conflicting protected-path refresh must report its
-   blocker before spending an AI attempt.
+   blocker before spending an AI attempt. For later conflicts limited to routine
+   paths, the controller records an expected-head branch update that retains
+   both parents and the candidate versions of conflicting files. The new head
+   is held for bounded same-PR repair with explicit conflict context and must
+   pass fresh checks and review before merging.
 3. Let a heartbeat detect an actionable current-head finding even if the original
    review-event workflow was held. Confirm exactly one reserved same-PR repair.
 4. Observe the repaired head's CI, trusted candidate artifact, effective Copilot

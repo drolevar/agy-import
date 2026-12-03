@@ -27,10 +27,16 @@ class ReleaseTransport:
         endpoint = args[1]
         if '/git/refs/tags/' in endpoint:
             return {'object': {'type': 'commit', 'sha': self.commit}} if self.commit else None
-        if '/releases/tags/' in endpoint:
-            if not self.exists:
+        if endpoint == 'graphql':
+            if '-f' not in args or not any('release(tagName:' in arg for arg in args):
+                raise AssertionError(f'unexpected GraphQL query: {args}')
+            draft = {'databaseId': 42, 'isDraft': True} if self.exists and self.draft else None
+            return {'data': {'repository': {'release': draft}}}
+        if '/releases/tags/' in endpoint or endpoint.endswith('/releases/42'):
+            if not self.exists or ('/releases/tags/' in endpoint and self.draft):
                 return None
-            return {'draft': self.draft, 'target_commitish': self.commit,
+            return {'id': 42, 'tag_name': 'helper/v0.1.1',
+                    'draft': self.draft, 'target_commitish': self.commit,
                     'assets': [{'name': name} for name in self.assets]}
         raise AssertionError(f'unexpected GitHub request: {args}')
 
