@@ -268,8 +268,9 @@
         "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8:96bc8497d88f65609a2c0486a2a9dc5071b6d453": {
           "base": "96bc8497d88f65609a2c0486a2a9dc5071b6d453",
           "checks": 0,
+          "detail": "{\"message\":\"Updating pull request branch.\",\"url\":\"https://api.github.com/repos/drolevar/agy-import/pulls/19\"}",
           "head": "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8",
-          "status": "reserved"
+          "status": "requested"
         }
       },
       "pr_number": 19,
