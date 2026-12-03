@@ -256,6 +256,30 @@ class HeartbeatSequenceTest(unittest.TestCase):
         self.assertEqual(world.mutations,[])
         self.assertEqual(world.merge_calls,[])
 
+    def test_current_review_can_carry_forward_one_still_current_inline_finding(self):
+        link=f'https://github.com/{REPO}/pull/18#discussion_r4762190098'
+        for case in ('current','resolved','outdated','different_pr','unreferenced','other_author'):
+            with self.subTest(case=case):
+                world=World(); world.review(findings=True)
+                thread=world.threads[0]
+                comment=thread['comments']['nodes'][0]
+                comment.update({'databaseId':4762190098,'pullRequestReview':{'databaseId':87}})
+                world.reviews[18][0]['body']=f'[Open issue]({link})'
+                if case=='resolved': thread['isResolved']=True
+                if case=='outdated': thread['isOutdated']=True
+                if case=='different_pr': world.reviews[18][0]['body']=f'[Open issue]({link.replace("/18#", "/19#")})'
+                if case=='unreferenced': world.reviews[18][0]['body']='No open issues'
+                if case=='other_author': comment['author']['login']='other-reviewer'
+                result=world.tick()
+                if case=='current':
+                    self.assertEqual(result['status'],'review_repair')
+                    self.assertEqual(world.tick()['status'],'reservation_active')
+                else:
+                    self.assertEqual(result['status'],'awaiting_approval')
+                self.assertEqual(sum(m[:2]==['workflow','run'] for m in world.mutations),int(case=='current'))
+                self.assertEqual(world.state['attempted'][fp(21)]['count'],1+int(case=='current'))
+                self.assertEqual(world.merge_calls,[])
+
     def test_commented_before_required_ci_gets_one_after_ci_review_request(self):
         world=World(); world.review()
         world.reviews[18][0]['submitted_at']='2026-12-03T11:00:00Z'
