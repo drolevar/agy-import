@@ -60,6 +60,8 @@ Every non-dry-run migration has exactly one operation journal scoped to the dest
 - source conversation ID;
 - destination conversation ID;
 - source and destination artifact paths;
+- SQLite main database and applicable WAL/SHM sidecar paths, ownership, recovery representation, and per-component retirement state;
+- exact native build/target and store-schema compatibility identity validated before mutation;
 - operation-owned staging and recovery paths;
 - phase;
 - source-stability fingerprint;
@@ -97,6 +99,7 @@ After strict parsing and path resolution, the executor uses this order:
 4. If a journal exists for the operation ID:
    - compare the semantic digest;
    - return `operation_conflict` for a different digest;
+   - establish ownership of the journaled artifacts before choosing recovery actions;
    - reconcile owned incomplete state, or verify completed state, before applying new-operation source-existence and duplicate-ID checks.
 5. Only when no journal exists, perform new-operation preflight:
    - exact target and schema compatibility;
@@ -107,6 +110,10 @@ After strict parsing and path resolution, the executor uses this order:
    - target quiescence.
 6. Execute the phase machine.
 7. Exact retries resume according to the journal phase.
+
+A journal match does not exempt recovery from compatibility validation. Before any mutating reconciliation action—including replaying installation, publishing a destination artifact, retiring a source artifact, or completing a partially retired artifact set—the executor must revalidate the exact applicable native build/target and store schema under the write gate in [schema compatibility](schema-compatibility.md). If a native update or store-schema change makes recovery unsupported, preserve the journal and artifacts and stop unless recovery across that exact transition is explicitly certified. This is the migration form of the [recovery after an upgrade](schema-compatibility.md#recovery-after-an-upgrade) policy.
+
+Compatibility revalidation does not turn recovery into fresh-operation preflight. The recovery exceptions remain: operation-owned intermediate duplicate IDs are valid recovery states, and a completed move whose original source is absent remains a valid retry state. When journal evidence already proves completion, exact retry may limit itself to read-only verification of the artifacts and state needed to report the completed result. It must not replay installation or impose fresh-operation checks solely because they would be required for a new operation. Read-only verification does not authorize mutation; if verification instead shows incomplete or inconsistent state, every subsequent mutation requires the compatibility validation above.
 
 This makes the following valid recovery states rather than automatic duplicate-ID errors:
 
@@ -164,19 +171,66 @@ The existing import helper's file-atomic write pattern is not sufficient for mig
 
 Directory payloads such as brain trees are staged as complete sibling directories and published no-replace. The executor never merges into or replaces an unrelated existing directory.
 
-## Cross-filesystem-safe retirement
+## Filesystem-aware retirement durability
 
-Explicit store overrides may put source, destination, and recovery storage on different filesystems. Source retirement must not assume a direct rename works.
+Explicit store overrides may put source, destination, and recovery storage on different filesystems. Source retirement must not assume a direct rename works. All recovery entries are operation-owned and no-replace. When recovery requires a new directory, create it before use and synchronize its parent directory; when entries are created inside a directory, synchronize that containing directory. These directory-durability steps are part of retirement, not optional cleanup.
 
-For every retired artifact:
+A failed synchronization, copy, link, rename, or unlink must leave an incomplete or uncertain journaled state. The operation must not advance to successful durable retirement when any required durability step failed, even if a namespace mutation already occurred.
 
-1. Prefer a safe same-filesystem hardlink or rename into the operation-owned recovery area.
-2. If the recovery area is on another filesystem, copy bytes and required metadata, verify hashes, and `fsync` copied files and containing directories.
-3. Only after the recovery copy is durable, remove the source entry.
-4. `fsync` the source containing directory after removal.
-5. Record the completed retirement phase in the journal.
+### Same filesystem: hardlink followed by unlink
+
+For a regular file retired into recovery on the same filesystem:
+
+1. Establish durable recovery data for the file, including synchronizing the source file data before relying on it as recovery content.
+2. Create a no-replace hardlink at the operation-owned recovery path.
+3. `fsync` the recovery parent directory before unlinking the source.
+4. Unlink the source path.
+5. `fsync` the source parent directory.
+6. Only then record the artifact's retirement as durable in the journal.
+
+### Same filesystem: rename
+
+Rename is a distinct namespace transfer; it is not a copy followed by removal. Use a no-replace rename into the operation-owned recovery path. Before invoking rename, synchronize the payload contents: `fsync` a regular-file payload, or every file and directory bottom-up for a directory payload. After the rename returns, synchronize both affected parent directories—the recovery parent and the original source parent, once if they are the same directory—before recording retirement as durable. If a crash or synchronization failure occurs after the rename but before those directory synchronizations or journal advancement, retry must treat retirement as incomplete or uncertain even though the namespace may already have changed.
+
+### Cross-filesystem copy
+
+When the recovery area is on another filesystem:
+
+1. Copy bytes and required metadata into the no-replace operation-owned recovery path.
+2. Verify the copied artifact hash/content against the exact artifact selected for retirement.
+3. `fsync` copied files and their containing directories, bottom-up for directory payloads.
+4. Only after the recovery copy is durable, remove the source entry.
+5. `fsync` the source containing directory after removal.
+6. Only then record the artifact's retirement as durable in the journal.
 
 Recovery copies are for rollback and audit, not transparent substitutes at the original path.
+
+## SQLite-aware retirement and retry
+
+A stopped or crashed SQLite writer can leave committed transactions in the WAL that have not been checkpointed into the main database file. Taking a SQLite-aware backup for transformation preserves a logical snapshot, but it does not prove that the original main database file alone is a complete representation.
+
+Before destructive removal of any part of the source database artifact set, the executor must establish a verified recoverable representation of the complete original logical database, including committed WAL contents. Acceptable forms are:
+
+- a verified standalone SQLite recovery snapshot produced through the SQLite backup API or an equivalent SQLite-aware mechanism; or
+- a correctly preserved, compatible main-database/WAL set captured and verified as a set under the operation's quiescence and locking contract.
+
+Checkpointing the original database is permitted but is not the only valid solution. The recovery representation must remain unmodified even if a separate staged backup is transformed for destination publication. Whatever form is used, verification must establish that the recovery representation preserves the exact logical source snapshot selected for migration rather than a later live-source revision.
+
+The journal must record the main database and applicable `-wal` and `-shm` sidecar paths, their existence, ownership, hashes or logical verification data where meaningful, recovery representation, and per-component retirement state. WAL may contain committed data and must never be treated as merely rebuildable. SHM is normally a rebuildable shared-memory index, but it is still part of the observed artifact set for ownership and retry accounting. Neither sidecar may be blindly deleted.
+
+Retirement and retry treat the main database and applicable sidecars as one artifact set. After an interruption, the executor reconciles which components remain at canonical paths, which are present in operation-owned recovery, whether a standalone logical snapshot was verified, and which directory synchronizations and journal phases completed. Partial retirement is not durable completion.
+
+A canonical `-wal` left behind after its main database has been retired is not a valid completed state, because the canonical database path may later be reused. Exact retry must first classify such a sidecar using journal ownership. If it is operation-owned, the retry must either preserve a consistent recoverable database/WAL set or complete retirement of that owned sidecar into recovery before reporting durable retirement. If ownership is uncertain or the artifact is unowned, preserve it and report uncertainty or conflict. Before publishing or creating a database at a reused canonical path, the executor must ensure that no stale operation-owned sidecar from an earlier operation remains there.
+
+These rules preserve the source-stability contract. The baseline remains bound to the exact unmodified backup and staged artifact bytes selected for migration, fresh source state is compared against that baseline before destination publication and source retirement, and the SQLite recovery representation must cover that same logical snapshot.
+
+## Future executor acceptance cases
+
+Migration execution is not implemented in this milestone. The later executor milestone must include at least these acceptance tests:
+
+1. **Unsupported upgrade during recovery:** interrupt an operation, upgrade the applicable native build or store schema to an unsupported generation, and retry. Mutating recovery is refused; the journal and artifacts are preserved unless recovery across that exact transition is explicitly certified.
+2. **Retirement durability interruptions:** interrupt around recovery-entry creation, directory synchronization, source unlink or rename, and journal advancement. Retry retains a valid recoverable state and never falsely reports durable completion after a failed synchronization.
+3. **Committed WAL retirement retry:** use a stopped or crashed writer with committed data still in WAL, interrupt retirement, and retry. The committed data survives in the verified recovery representation, artifact ownership is respected, and no stale operation-owned sidecar remains at a reused canonical path.
 
 ## Source brain retention
 
