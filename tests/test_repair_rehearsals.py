@@ -23,10 +23,13 @@ class RepairRehearsal(unittest.TestCase):
         state=state or default_state
         def fake_gh(args,check=True):
             if args[:2]==['pr','view']: return cp(json.dumps(pr))
+            if args[0]=='api' and '/reviews?' in args[1]:
+                return cp(json.dumps([{'id':99,'commit_id':head,'state':'CHANGES_REQUESTED','user':{'login':maintenance_repair.COPILOT}}]))
+            if args[:2]==['run','list']: return cp('[]')
             if args[:2]==['workflow','run']: return cp('')
             raise AssertionError(args)
-        env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':reason,'TRIGGER_HEAD_SHA':trigger_head or head,'TRIGGER_ID':'event-1'}
-        with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh) as gh,mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',return_value=(state,'blob')),mock.patch.object(statestore,'save_remote') as save,mock.patch.object(statestore,'upsert_blocked_issue',return_value='created'):
+        env={'GH_REPO':'drolevar/agy-import','PR_NUMBER':'7','REPAIR_REASON':reason,'TRIGGER_HEAD_SHA':trigger_head or head,'TRIGGER_ID':'review-99'}
+        with mock.patch.dict(os.environ,env),mock.patch.object(maintenance_repair,'gh',side_effect=fake_gh) as gh,mock.patch.object(statestore,'gh',side_effect=fake_gh),mock.patch.object(statestore,'ensure_state_branch'),mock.patch.object(statestore,'remote_state',return_value=(state,'blob')),mock.patch.object(statestore,'save_remote') as save,mock.patch.object(statestore,'upsert_blocked_issue',return_value='created'):
             code=maintenance_repair.main()
         return code,save,gh,state
 
@@ -76,12 +79,17 @@ class RepairRehearsal(unittest.TestCase):
         self.assertIn('review',str(save.call_args.args[1]['tasks'][FP]['active_repair']['triggers']))
         self.assertEqual(state['attempted'][FP]['count'],2)
 
-    def test_new_repaired_head_failure_allocates_next_attempt(self):
+    def test_new_head_waits_for_existing_reservation_to_finish(self):
         active={'head_sha':'o'*40,'attempt':2,'triggers':['event-old'],'status':'reserved'}
         code,save,gh,state=self.run_repair(2,active=active)
+        self.assertEqual(self.dispatch_count(gh),0)
+        self.assertEqual(state['attempted'][FP]['count'],2)
+        self.assertEqual(state['tasks'][FP]['active_repair']['head_sha'],'o'*40)
+
+    def test_new_repaired_head_after_terminal_completion_allocates_next_attempt(self):
+        code,save,gh,state=self.run_repair(2)
         self.assertEqual(self.dispatch_count(gh),1)
         self.assertEqual(state['attempted'][FP]['count'],3)
-        self.assertEqual(state['tasks'][FP]['active_repair']['head_sha'],HEAD)
 
 class TrustedControllerConfigurationTest(unittest.TestCase):
     def test_repair_controller_uses_trusted_main_and_agent_has_activation_guard(self):
