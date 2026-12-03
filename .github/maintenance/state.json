@@ -257,7 +257,7 @@
       "review_requests": {
         "3e7f9337473589576ab1a5c51fe96166234e06bf": {
           "requested_at": "2026-12-03T18:14:36.544197+00:00",
-          "status": "reserved"
+          "status": "requested"
         }
       },
       "status": "in_progress",
