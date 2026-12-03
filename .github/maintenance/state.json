@@ -278,6 +278,12 @@
     "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b": {
       "attempt": 1,
       "base_refreshes": {
+        "710853150f54a73f4a3d751a94120c7b217d2a4b:703e72abbf0ec93439b409b71e0321c2790b8f4e": {
+          "base": "703e72abbf0ec93439b409b71e0321c2790b8f4e",
+          "checks": 0,
+          "head": "710853150f54a73f4a3d751a94120c7b217d2a4b",
+          "status": "reserved"
+        },
         "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8:96bc8497d88f65609a2c0486a2a9dc5071b6d453": {
           "base": "96bc8497d88f65609a2c0486a2a9dc5071b6d453",
           "checks": 0,
