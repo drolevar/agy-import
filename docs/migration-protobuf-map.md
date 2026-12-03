@@ -4,6 +4,24 @@
 
 Map versioning: this is `migration-protobuf-map/v0`. Any semantic change to a transformation or preservation rule requires a new map version, migration-protocol compatibility review, and fresh certification evidence.
 
+## Evidence boundary for v0
+
+This section records the bounded evidence assessment for the current draft. The repository-hosted research reference reports reverse-engineered symbols and extracted protobuf descriptors from the investigated AGY/Desktop builds, observed live database contents, and one narrated end-to-end CLI-to-Desktop clone experiment. That research supplies the field names, numbers, and migration hypotheses used here. However, this repository milestone does not commit the machine-checkable descriptor set, representative native protobuf fixture blobs, or before/after native fixture hashes needed to validate every mapped transformation independently.
+
+| Evidence class | v0 status |
+| --- | --- |
+| `CortexTrajectoryMetadata`, annotations, enums, and documented field numbers | Supported by the research narrative and reported extracted descriptors; not independently reproducible from a descriptor artifact committed in this repository. |
+| Basic clone identity changes to conversation, trajectory, project, and workspace metadata | Consistent with the narrated CLI-to-Desktop experiment; not yet validated by a committed representative native fixture corpus. |
+| `SourceTrajectoryStepInfo` and other active identity-linkage rewrites | Schema-guided draft rules only. They must be certified with native fixtures before production transformation relies on them. |
+| Recursive step and subtrajectory handling | Detection/refusal boundary only; nested active content is not certified for migration or detachment. |
+| `steps.step_payload → ChatMessagePrompt` | Unsupported in v0 because no complete schema path is established. |
+| Render/agent payload paths embedding conversation IDs | Unsupported unless native fixture evidence establishes the complete path. |
+| Unknown fields and unmapped payloads | Preserve exactly; absence of evidence is not permission to rewrite. |
+
+Accordingly, v0 is a constraint and refusal contract, not transformation certification. Implementation may use it to limit scope and preserve bytes, but must not represent any active-link rewrite as production-certified solely because it appears here. Native fixtures must validate the exact target build, complete schema path, and resulting native behavior before production use. Newly evidenced transformations or detach rules require a reviewed newer map version; certifying unchanged v0 semantics does not itself change the map version.
+
+The v0 refusal boundary therefore includes: unsupported or malformed recursive structures, embedded subtrajectories without a certified detach rule, active parent/child references without precise documented detach behavior, unproven `ChatMessagePrompt` paths, unproven render/agent reference paths, and every transformation outside the mapped fields.
+
 ## Raw-byte preservation rule
 
 The migration transformer must use a raw protobuf wire patching layer:
