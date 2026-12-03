@@ -203,7 +203,7 @@ def verified_download(repo, commit, record, artifact, directory):
     return manifest
 
 
-def pinned_artifact(repo, commit, record):
+def frozen_hashes(commit, record):
     bundle = record.get('bundle')
     require(isinstance(bundle, dict), 'no frozen release bundle has been pinned')
     require(bundle.get('commit_sha') == commit and bundle.get('helper_version') == record['helper_version'],
@@ -214,6 +214,15 @@ def pinned_artifact(repo, commit, record):
     require(isinstance(hashes, dict) and set(hashes) == expected and
             all(isinstance(value, str) and release_bundle.SHA256.fullmatch(value) for value in hashes.values()),
             'frozen bundle asset hashes are missing or malformed')
+    require(all(type(bundle.get(key)) is int and bundle[key] > 0
+                for key in ('artifact_id', 'run_id', 'run_attempt', 'certification_job_id')),
+            'frozen artifact or original certification run identity is missing')
+    return hashes
+
+
+def pinned_artifact(repo, commit, record):
+    frozen_hashes(commit, record)
+    bundle = record['bundle']
     return artifact_metadata(repo, bundle.get('artifact_id'), bundle.get('run_id'),
                              commit, bundle.get('artifact_digest'))
 
@@ -324,12 +333,18 @@ def advance(repo, fingerprint, commit_sha, helper_version, dry_run=False):
                 record.get('helper_version') == helper_version, 'publication identity changed')
     tag = f'helper/v{helper_version}'
     release = publish_release.release_info(repo, tag, missing_ok=True)
+    if record is None:
+        record = {'fingerprint': fingerprint, 'commit_sha': commit_sha, 'helper_version': helper_version,
+                  'attempts': 0, 'status': 'new', 'reservations': []}
+        publications[commit_sha] = record
     if release and release.get('isDraft') is False:
+        try:
+            hashes = frozen_hashes(commit_sha, record)
+        except ValueError as error:
+            return blocked(repo, commit_sha, str(error), state, blob, dry_run)
         actual, manifest = publish_release.verify_published_release(
             repo, tag, expected_commit=commit_sha, expected_fingerprint=fingerprint, release=release,
-            expected_asset_hashes=(record or {}).get('bundle', {}).get('asset_sha256'))
-        record = record or {'fingerprint': fingerprint, 'commit_sha': commit_sha,
-                            'helper_version': helper_version, 'attempts': 0, 'reservations': []}
+            expected_asset_hashes=hashes)
         record.update({'status': 'published', 'published_tag': tag, 'published_commit': actual})
         publications[commit_sha] = record
         for build in manifest['certified_agy_builds']:
@@ -338,10 +353,6 @@ def advance(repo, fingerprint, commit_sha, helper_version, dry_run=False):
                                       'commit_sha': actual, 'agy_build': build}
         save(repo, state, blob, f'Confirm complete publication {tag}', dry_run)
         return {'status': 'published', 'commit': actual, 'tag': tag}
-    if record is None:
-        record = {'fingerprint': fingerprint, 'commit_sha': commit_sha, 'helper_version': helper_version,
-                  'attempts': 0, 'status': 'new', 'reservations': []}
-        publications[commit_sha] = record
     if record.get('bundle'):
         try:
             pinned_artifact(repo, commit_sha, record)

@@ -49,10 +49,12 @@ jobs:
           RESERVATION: ${{ inputs.reservation_id }}
         run: |
           set -euo pipefail
+          [[ "$TARGET_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$TARGET_COMMIT" origin/main
+          git show "$TARGET_COMMIT:release/intent.json" | jq -e '.publish == true' >/dev/null
           python3 scripts/publication_lifecycle.py prepare \
             --repo "$GITHUB_REPOSITORY" --commit "$TARGET_COMMIT" \
             --reservation "$RESERVATION" --run-id "$GITHUB_RUN_ID"
-          git merge-base --is-ancestor "$TARGET_COMMIT" origin/main
 
   certify:
     needs: intent

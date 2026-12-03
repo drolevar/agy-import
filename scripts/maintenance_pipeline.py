@@ -336,7 +336,7 @@ def review_predates_evidence(pr, review):
 def check_state(pr):
     checks = automerge.check_successes(pr)
     missing = sorted(automerge.REQUIRED_CHECKS - checks.keys())
-    pending = [name for name, value in checks.items() if value in {'PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED', 'EXPECTED', ''}]
+    pending = [name for name, value in checks.items() if value in automerge.PENDING_CHECKS]
     failed = [name for name, value in checks.items() if value in {'FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED'}]
     return checks, missing, pending, failed
 
@@ -530,6 +530,10 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
 
     number = task.get('pr_number')
     if not number:
+        if fp in state['published'] or state_store.is_certified_release(state['observed'][fp]):
+            return block(repo, fp, state, blob,
+                         'Existing certified/published target has no recorded PR. Recover its exact merge and release provenance before advancing.',
+                         dry_run)
         if dry_run:
             return {'status': 'would_dispatch_initial', 'fingerprint': fp,
                     'attempts_consumed': state['attempted'].get(fp, {}).get('count', 0)}
