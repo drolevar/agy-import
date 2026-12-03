@@ -268,7 +268,7 @@
         },
         "6b1da827398fa7d61d993663f4731bdfea1507f3": {
           "requested_at": "2026-12-03T19:16:33.909749+00:00",
-          "status": "reserved"
+          "status": "requested"
         }
       },
       "status": "in_progress",
