@@ -236,6 +236,12 @@
     "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
       "attempt": 1,
       "base_refreshes": {
+        "3e7f9337473589576ab1a5c51fe96166234e06bf:703e72abbf0ec93439b409b71e0321c2790b8f4e": {
+          "base": "703e72abbf0ec93439b409b71e0321c2790b8f4e",
+          "checks": 0,
+          "head": "3e7f9337473589576ab1a5c51fe96166234e06bf",
+          "status": "reserved"
+        },
         "e8f9cc195e82be46001de8157a0f9c41a1ca2765:96bc8497d88f65609a2c0486a2a9dc5071b6d453": {
           "base": "96bc8497d88f65609a2c0486a2a9dc5071b6d453",
           "checks": 0,
