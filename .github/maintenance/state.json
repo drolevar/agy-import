@@ -254,6 +254,12 @@
         "version": "1.5.21"
       },
       "reservation_id": "initial-1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b-1-500172028fff",
+      "review_requests": {
+        "3e7f9337473589576ab1a5c51fe96166234e06bf": {
+          "requested_at": "2026-12-03T18:14:36.544197+00:00",
+          "status": "reserved"
+        }
+      },
       "status": "in_progress",
       "terminal_at": "2026-12-01T22:53:06.205602+00:00",
       "terminal_conclusion": "success",
