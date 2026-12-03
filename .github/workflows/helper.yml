@@ -93,7 +93,7 @@ jobs:
           fi
           # Trusted CI generates current provenance. Committing this run URL
           # would change the head being certified and create an evidence loop.
-          python3 "$bundle" create \
+          python3 "$bundle" create --candidate \
             --helper "$RUNNER_TEMP/agy-import" --compatibility compatibility \
             --evidence-dir "$RUNNER_TEMP/certification-evidence" --intent release/intent.json \
             --commit "$(git rev-parse HEAD)" --repository "$GITHUB_REPOSITORY" \

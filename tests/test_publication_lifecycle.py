@@ -220,6 +220,8 @@ class LifecycleTests(unittest.TestCase):
 
     def test_verified_publication_overrides_stale_failure_but_does_not_clear_slot(self):
         self.tick()
+        self.certified_artifact()
+        lifecycle.pin(REPO, COMMIT, self.record()['reservation_id'], 101)
         self.record()['status'] = 'blocked'
         self.release = {'isDraft': False, 'assets': []}
         self.assertEqual(self.tick()['status'], 'published')
@@ -252,6 +254,8 @@ class LifecycleTests(unittest.TestCase):
 
     def test_failed_remote_release_verification_cannot_mark_completion(self):
         self.tick()
+        self.certified_artifact()
+        lifecycle.pin(REPO, COMMIT, self.record()['reservation_id'], 101)
         self.release = {'isDraft': False}
         before = copy.deepcopy(self.state)
         with mock.patch.object(lifecycle.publish_release, 'verify_published_release',
@@ -259,6 +263,14 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'asset digest mismatch'):
                 self.tick()
         self.assertEqual(self.state, before)
+        self.assertNotIn(FINGERPRINT, self.state['published'])
+
+    def test_published_without_frozen_provenance_does_not_advance(self):
+        self.release = {'isDraft': False}
+        result = self.tick()
+        self.assertEqual(result['status'], 'blocked')
+        self.assertIn('frozen', result['reason'])
+        self.assertEqual(self.dispatches, [])
         self.assertNotIn(FINGERPRINT, self.state['published'])
 
     def test_failed_publish_recovers_successful_certification_bundle_and_reuses_bytes(self):

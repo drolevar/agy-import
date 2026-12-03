@@ -95,6 +95,16 @@ class ReleaseBundleTest(unittest.TestCase):
         self.assertIn('does not match release intent', result.stderr)
         self.assertFalse(Path(self.args.assets_dir).exists())
 
+    def test_nonpublishing_intent_allows_only_candidate_bundle(self):
+        path = Path(self.args.intent)
+        intent = json.loads(path.read_text())
+        path.write_text(json.dumps({**intent, 'publish': False}))
+        with self.assertRaisesRegex(ValueError, 'does not request publication'):
+            self.create()
+        self.args.candidate = True
+        self.create()
+        self.assertEqual(len(self.validate()[0]), 4)
+
     def test_equivalent_creation_is_byte_identical_despite_file_timestamps(self):
         first = self.create()
         before = {p.name: p.read_bytes() for p in first.iterdir()}

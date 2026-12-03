@@ -229,7 +229,9 @@ def create_bundle(args):
     intent = read_json(args.intent)
     version = intent.get('helper_version')
     name = archive_name(version)
-    require(intent.get('publish') is True, 'release intent does not request publication')
+    require(intent.get('publish') is True or
+            (getattr(args, 'candidate', False) and intent.get('publish') is False),
+            'release intent does not request publication')
     root = Path(args.assets_dir)
     if root.exists():
         # Downloaded retry artifacts are immutable: ignore the retry's new run
@@ -317,6 +319,7 @@ def main(argv=None):
         create.add_argument('--' + name, required=True)
     create.add_argument('--harness', default='scripts/native_certification.py')
     create.add_argument('--license')
+    create.add_argument('--candidate', action='store_true', help='allow a non-publishing CI candidate')
     validate = commands.add_parser('validate')
     for name in ('assets-dir', 'commit', 'tag'):
         validate.add_argument('--' + name, required=True)

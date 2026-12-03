@@ -30,12 +30,17 @@ def actionable_review(repo,number,head,trigger_id):
     if latest.get('id')!=review_id: return False,'review event is superseded'
     if latest.get('state')=='CHANGES_REQUESTED': return True,'current review requests changes'
     if latest.get('state')!='COMMENTED': return False,'review does not request repair'
+    # Copilot can carry forward a surviving finding by linking to its original
+    # inline comment instead of creating a new one for the current review.
+    discussion_prefix=re.escape(f'https://github.com/{repo}/pull/{number}#discussion_r')
+    carried_ids={int(value) for value in re.findall(
+        r'\]\('+discussion_prefix+r'([1-9][0-9]*)\)',latest.get('body') or '')}
     owner,name=repo.split('/',1)
     query='''query($owner:String!,$name:String!,$number:Int!,$cursor:String) {
       repository(owner:$owner,name:$name) { pullRequest(number:$number) {
         reviewThreads(first:100,after:$cursor) { pageInfo { hasNextPage endCursor }
           nodes { isResolved isOutdated comments(first:100) {
-            pageInfo { hasNextPage } nodes { body author { login }
+            pageInfo { hasNextPage } nodes { databaseId body author { login }
               pullRequestReview { databaseId } } } } }
       } }
     }'''
@@ -50,8 +55,12 @@ def actionable_review(repo,number,head,trigger_id):
             if thread.get('isResolved') or thread.get('isOutdated'): continue
             comments=thread.get('comments',{})
             for comment in comments.get('nodes',[]):
-                if (comment.get('pullRequestReview') or {}).get('databaseId')==review_id and (comment.get('author') or {}).get('login') in {COPILOT,COPILOT_GRAPHQL} and (comment.get('body') or '').strip():
+                if (comment.get('author') or {}).get('login') not in {COPILOT,COPILOT_GRAPHQL} or not (comment.get('body') or '').strip():
+                    continue
+                if (comment.get('pullRequestReview') or {}).get('databaseId')==review_id:
                     return True,'current review has unresolved inline findings'
+                if comment.get('databaseId') in carried_ids:
+                    return True,'current review carries an unresolved inline finding'
             if comments.get('pageInfo',{}).get('hasNextPage'):
                 raise RuntimeError('review thread exceeds bounded comment lookup')
         page=threads.get('pageInfo',{})

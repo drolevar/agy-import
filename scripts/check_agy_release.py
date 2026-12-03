@@ -338,9 +338,15 @@ def dispatch_initial(repo,identity,dry_run=False):
     return process_release(repo,identity,state,blob_sha,True,dry_run)
 
 
+def is_certified_release(identity):
+    profiles=json.loads(Path('compatibility/certified-builds.json').read_text())
+    return any(b.get('version')==identity['version'] and b.get('archive_sha256')==identity['asset_digest']
+               for b in profiles.get('builds',[]))
+
+
 def process_release(repo,identity,state,blob_sha,use_remote,dry_run):
-    fingerprint=identity['tag']+':'+identity['asset_digest']
     digest=identity['asset_digest']
+    fingerprint=identity['tag']+':'+digest
     state['observed'][fingerprint]=identity
     if not active_fingerprint_allows(state,fingerprint):
         print(json.dumps({'action':'none','reason':'queued behind active pipeline task','fingerprint':fingerprint})); return 0
@@ -357,9 +363,7 @@ def process_release(repo,identity,state,blob_sha,use_remote,dry_run):
         return 2 if resolution=='blocked' else 0
     if fingerprint in state.get('blocked',{}):
         print(json.dumps({'action':'blocked','reason':state['blocked'][fingerprint].get('reason','previously blocked'),'fingerprint':fingerprint,'attempts':attempts})); return 2
-    profiles=json.loads(Path('compatibility/certified-builds.json').read_text())
-    certified=any(b.get('version')==identity['version'] and b.get('archive_sha256')==digest for b in profiles.get('builds',[]))
-    if certified:
+    if is_certified_release(identity):
         state['certified'][fingerprint]=identity
         if use_remote and not dry_run: save_remote(repo,state,blob_sha,'Observe certified AGY release')
         print(json.dumps({'action':'none','reason':'already certified','release':identity})); return 0

@@ -153,6 +153,15 @@ class AutomergeRehearsal(unittest.TestCase):
         self.assertEqual(result['head'], HEAD)
         self.assertEqual(result['merge_commit'], MERGE)
 
+    def test_pending_check_with_unknown_order_or_requested_status_blocks_merge(self):
+        for extra in ({'name':'test','status':'QUEUED'},
+                      {'name':'optional workflow','status':'REQUESTED'}):
+            with self.subTest(extra=extra):
+                pr=eligible_pr(statusCheckRollup=CHECKS+[extra])
+                pr['statusCheckRollup'][1]={**CHECKS[1],'startedAt':'2026-12-03T12:00:00Z'}
+                _, _, gh, _=self.run_case(pr=pr)
+                self.assertEqual(self.mutations(gh),[])
+
     def test_eligible_deferred_states_keep_sha_guarded_auto_merge(self):
         response = cp(json.dumps({'data': {'enablePullRequestAutoMerge': {
             'pullRequest': {'number': 7, 'autoMergeRequest': {'enabledAt': '2026-12-01T10:00:00Z'}}}}}))
