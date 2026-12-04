@@ -275,6 +275,22 @@
           "status": "requested"
         }
       },
+      "evidence_reviews": {
+        "6b1da827398fa7d61d993663f4731bdfea1507f3": {
+          "evidence": {
+            "artifact_id": 15764631743,
+            "commit": "ca2f7a392dabc8859b33c66e89e8f5079b64fb0a",
+            "digest": "sha256:e412cf66368927323a12dd22eabb52c9f2dfaafc288db769fe70163d7b0b6311",
+            "head": "6b1da827398fa7d61d993663f4731bdfea1507f3",
+            "helper_version": "0.1.2",
+            "run_attempt": 1,
+            "run_id": 47182725113
+          },
+          "requested_at": "2026-12-04T10:04:24Z",
+          "review_id": 6176756813,
+          "status": "reserved"
+        }
+      },
       "last_reason": "review",
       "pr_number": 18,
       "release": {
