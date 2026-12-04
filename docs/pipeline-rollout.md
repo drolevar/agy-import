@@ -106,3 +106,19 @@ running work separately. A controller state conflict is retried from a fresh
 snapshot on a subsequent wakeup. A failed repair, protected-path integration
 conflict, missing frozen artifact, or exhausted budget requires investigation;
 preserve its reservations and evidence rather than reset the counter.
+
+### Reviews of a certified candidate
+
+Before requesting Copilot review, the controller downloads the successful
+same-repository helper job's candidate artifact. It checks the ZIP digest,
+manifest, native evidence, run attempt, fingerprint, and the two parents of
+the tested PR merge commit. The PR comment links those exact bytes without
+changing the certified head. Independent approval still comes from GitHub.
+
+If a review-triggered repair finishes successfully without changing the head,
+the block stays in place while the controller requests one evidence-backed
+review for that head. A newer effective approval or a new actionable finding
+can return the task to normal guarded reconciliation. A repeated carried
+finding, uncertain delivery, or missing evidence retains the block and all
+consumed attempts. Inspect the recorded evidence review and original blocker
+when intervention is required.
