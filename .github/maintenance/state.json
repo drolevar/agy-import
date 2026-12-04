@@ -243,16 +243,6 @@
       "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/46445057124"
     },
     "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
-      "active_repair": {
-        "attempt": 3,
-        "head_sha": "332d272349aa22cde4200757740f78955a13d097",
-        "reservation_id": "repair-1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b-3-7e45fdf68efc",
-        "run_id": 47313749973,
-        "status": "dispatched",
-        "triggers": [
-          "review:review-6187132523"
-        ]
-      },
       "attempt": 3,
       "base_refreshes": {
         "3e7f9337473589576ab1a5c51fe96166234e06bf:703e72abbf0ec93439b409b71e0321c2790b8f4e": {
@@ -324,8 +314,10 @@
         "2bbfd1330871502368552bc4094ae58f198f91dcc7b00b56e7a2e1effd7d5a4e": {
           "attempt": 3,
           "head_sha": "332d272349aa22cde4200757740f78955a13d097",
+          "outcome": "repair_completed_new_head",
           "reason": "review",
           "reservation_id": "repair-1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b-3-7e45fdf68efc",
+          "terminal_run_id": 47313749973,
           "trigger_id": "review-6187132523"
         },
         "aa8e9170ee8cbd13797e5bdd09005ebfb952b5d5c3c611d39ac1d7c29d30e478": {
@@ -351,13 +343,13 @@
       },
       "run_id": 47313749973,
       "run_url": "https://github.com/drolevar/agy-import/actions/runs/47313749973",
-      "status": "dispatched",
-      "terminal_at": "2026-12-03T19:23:53.939943+00:00",
+      "status": "in_progress",
+      "terminal_at": "2026-12-04T10:18:54.824900+00:00",
       "terminal_conclusion": "success",
       "terminal_kind": "repair",
-      "terminal_outcome": "repair_success_no_new_head",
-      "terminal_run_id": 47183546692,
-      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47183546692"
+      "terminal_outcome": "repair_completed_new_head",
+      "terminal_run_id": 47313749973,
+      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47313749973"
     },
     "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b": {
       "attempt": 1,
