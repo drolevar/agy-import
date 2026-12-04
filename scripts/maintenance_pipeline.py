@@ -712,6 +712,15 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
             'accepted_head': pr['headRefOid'], 'result': result}
 
 
+def run_tick(repo, dry_run):
+    result = tick(repo, dry_run=dry_run)
+    # These durable transitions have an immediately eligible successor but
+    # create no PR/check event of their own. Re-read state under the same lock.
+    if not dry_run and result['status'] in {'published', 'evidence_review_reconciled'}:
+        result['next'] = tick(repo, dry_run=False)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repository', default=os.environ.get('GH_REPO') or os.environ.get('GITHUB_REPOSITORY') or 'drolevar/agy-import')
@@ -719,7 +728,7 @@ def main():
     args = parser.parse_args()
     dry_run = args.dry_run or os.environ.get('MAINTENANCE_ENABLED') != 'true'
     try:
-        result = tick(args.repository, dry_run=dry_run)
+        result = run_tick(args.repository, dry_run=dry_run)
         print(json.dumps({'dry_run': dry_run, **result}, sort_keys=True, indent=2))
         return 0
     except state_store.StateConflict as exc:
