@@ -61,22 +61,7 @@
       }
     }
   },
-  "blocked": {
-    "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b": {
-      "attempts": 3,
-      "reason": "repair_success_no_new_head",
-      "release": {
-        "asset_digest": "20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b",
-        "asset_name": "agy_cli_linux_x64.tar.gz",
-        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.22/agy_cli_linux_x64.tar.gz",
-        "published_at": "2026-12-02T07:05:10Z",
-        "tag": "1.5.22",
-        "version": "1.5.22"
-      },
-      "run_id": 47320610887,
-      "run_url": "https://github.com/drolevar/agy-import/actions/runs/47320610887"
-    }
-  },
+  "blocked": {},
   "certified": {
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "asset_digest": "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
@@ -499,6 +484,23 @@
             "run_attempt": 1,
             "run_id": 47320185438
           },
+          "prior_blocks": [
+            {
+              "attempts": 3,
+              "reason": "repair_success_no_new_head",
+              "release": {
+                "asset_digest": "20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b",
+                "asset_name": "agy_cli_linux_x64.tar.gz",
+                "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.22/agy_cli_linux_x64.tar.gz",
+                "published_at": "2026-12-02T07:05:10Z",
+                "tag": "1.5.22",
+                "version": "1.5.22"
+              },
+              "run_id": 47320610887,
+              "run_url": "https://github.com/drolevar/agy-import/actions/runs/47320610887"
+            }
+          ],
+          "reconciled_review_id": 6187836644,
           "requested_at": "2026-12-04T11:01:58Z",
           "review_id": 6187712693,
           "status": "requested"
