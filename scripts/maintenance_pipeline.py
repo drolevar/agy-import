@@ -410,7 +410,9 @@ def recover_no_change_review(repo, fp, pr, state, blob, dry_run):
     if any(status in automerge.PENDING_CHECKS for status in checks.values()):
         return None
     snapshot = git_snapshot(pr['number'], head)
-    if snapshot.get('head_changed') or metadata_errors(snapshot, fp, state):
+    # Bind the candidate to its tested head/base. The normal queue refreshes
+    # against current main and reapplies all release policy before any merge.
+    if snapshot.get('head_changed'):
         return None
     reviews = reviews_for(repo, pr['number'])
     approved, requested, latest, actionable = automerge.review_decision(repo, pr['number'], head, reviews)

@@ -70,6 +70,20 @@ class EvidenceRecoveryTest(unittest.TestCase):
         self.assertEqual(len(w.mutations), 2)
         self.assertEqual(w.state['attempted'][self.fp]['count'], 2)
 
+    def test_new_main_patch_is_reconciled_after_independent_approval(self):
+        w = self.world
+        self.assertEqual(w.tick()['status'], 'awaiting_evidence_review')
+        w.review('APPROVED')
+        w.reviews[18][0].update(id=103, submitted_at='2099-01-01T00:00:00Z')
+        # The verified candidate is still for its old base. Normal reconciliation
+        # must refresh it, then apply the current version policy before merging.
+        w.snapshots[18]['main_intent']['helper_version'] = '0.1.2'
+        w.snapshots[18]['behind'] = True
+        self.assertEqual(w.tick()['status'], 'evidence_review_reconciled')
+        self.assertEqual(w.tick()['status'], 'base_refresh_requested')
+        self.assertEqual(w.merge_calls, [])
+        self.assertEqual(w.state['attempted'][self.fp]['count'], 2)
+
     def test_effective_approval_survives_later_nonactionable_comment(self):
         w = self.world
         w.tick()
