@@ -623,6 +623,10 @@
     },
     "1.5.23:c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c": {
       "attempt": 1,
+      "merge_intent": {
+        "base": "82470c1e1291a326a0d7bf1c68d78667c0852398",
+        "head": "2b6ad52cf79a3daac354d0aa0793ca66efe538b0"
+      },
       "pr_number": 25,
       "release": {
         "asset_digest": "c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c",
