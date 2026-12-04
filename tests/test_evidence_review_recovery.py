@@ -102,6 +102,25 @@ class EvidenceRecoveryTest(unittest.TestCase):
         self.assertEqual(w.state['attempted'][self.fp]['count'], 3)
         self.assertEqual(sum(call[:2] == ['workflow','run'] for call in w.mutations), 1)
 
+    def test_review_arriving_before_poll_does_not_consume_followup_delivery(self):
+        w = self.world
+        w.review(findings=True)
+        w.reviews[18][0]['id'] = 101
+        w.threads[0]['comments']['nodes'][0]['pullRequestReview']['databaseId'] = 101
+        self.assertEqual(w.tick()['status'], 'evidence_review_reconciled')
+        self.assertEqual(w.tick()['status'], 'review_repair')
+        # Complete that final repair on the same head using the shared transition.
+        task = w.state['tasks'][self.fp]
+        run = {'databaseId':900,'status':'completed','conclusion':'success',
+               'url':'https://github.com/drolevar/agy-import/actions/runs/900'}
+        with mock.patch.object(state_store,'upsert_blocked_issue'):
+            state_store.apply_terminal_outcome('drolevar/agy-import', w.state, self.fp,
+                task, 'repair', run, 'success', ghfunc=w.gh)
+        self.assertEqual(w.tick()['status'], 'awaiting_evidence_review')
+        self.assertEqual(w.tick()['status'], 'awaiting_evidence_review')
+        self.assertEqual(sum(c[1].endswith('/copilot-code-review') for c in w.mutations), 1)
+        self.assertEqual(w.state['attempted'][self.fp]['count'], 3)
+
     def test_carried_finding_and_uncertain_delivery_do_not_allocate_again(self):
         w = self.world
         original = w.gh

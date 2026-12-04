@@ -434,15 +434,15 @@ def recover_no_change_review(repo, fp, pr, state, blob, dry_run):
         fresh_finding, _ = repair.actionable_review(repo, pr['number'], head, latest['id'], allow_carried=False)
     if fresh_approval or fresh_finding:
         evidence = candidate_review_evidence(repo, fp, pr, snapshot)
-        if receipt and evidence != receipt['evidence']:
+        if requested_at and evidence != receipt['evidence']:
             return {'status': 'blocked', 'reason': 'candidate evidence changed after review request'}
         record = receipts.setdefault(head, {'status': 'independent_review', 'evidence': evidence})
         record['reconciled_review_id'] = latest['id']
         record.setdefault('prior_blocks', []).append(state['blocked'].pop(fp))
         persist(repo, state, blob, 'Reconcile newer independent review after no-change repair', dry_run)
         return {'status': 'evidence_review_reconciled', 'head': head}
-    if receipt:
-        if not requested_at or (datetime.datetime.now(datetime.timezone.utc) -
+    if requested_at:
+        if (datetime.datetime.now(datetime.timezone.utc) -
                 datetime.datetime.fromisoformat(requested_at)) >= datetime.timedelta(hours=1):
             return {'status': 'blocked', 'reason': 'No qualifying evidence review',
                     'head': head, 'request': receipt['status'], 'review_id': latest['id']}
@@ -454,8 +454,10 @@ def recover_no_change_review(repo, fp, pr, state, blob, dry_run):
     if dry_run:
         return {'status': 'would_request_evidence_review', 'evidence': evidence}
     # Reserve both outward effects first. A lost response cannot spend another review.
-    receipts[head] = {'status': 'reserved', 'review_id': latest['id'], 'evidence': evidence,
-                                'requested_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+    receipts.setdefault(head, {}).update({
+        'status': 'reserved', 'review_id': latest['id'], 'evidence': evidence,
+        'requested_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    })
     persist(repo, state, blob, 'Reserve one independently verified evidence review', False)
     status = deliver_evidence_review(repo, pr['number'], fp, evidence)
     fresh, fresh_blob = state_store.remote_state(repo)
