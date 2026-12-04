@@ -434,7 +434,8 @@
         "attempt": 2,
         "head_sha": "8e109c73d8da9952952e2edd15a878f1085125ee",
         "reservation_id": "repair-1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b-2-e14ec3082706",
-        "status": "reserved",
+        "run_id": 47319166595,
+        "status": "dispatched",
         "triggers": [
           "integration:base-824f09c76f11a4039b9c299737acda45fafd6d8b"
         ]
@@ -502,7 +503,9 @@
         }
       },
       "reservation_id": "repair-1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b-2-e14ec3082706",
-      "status": "repair_reserved",
+      "run_id": 47319166595,
+      "run_url": "https://github.com/drolevar/agy-import/actions/runs/47319166595",
+      "status": "dispatched",
       "terminal_at": "2026-12-03T04:02:34.185968+00:00",
       "terminal_conclusion": "success",
       "terminal_kind": "initial",
