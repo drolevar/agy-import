@@ -239,13 +239,15 @@
         "reservations": [
           {
             "attempt": 1,
+            "conclusion": null,
             "created_at": "2026-12-04T14:26:24.888975+00:00",
             "reservation_id": "release-ef140927cbc8ae7e7b1132d53925a09c852d101f-1-0807e1e4ea4f",
             "run_id": 47353957278,
-            "status": "running"
+            "status": "in_progress"
           }
         ],
         "run_id": 47353957278,
+        "run_url": "https://github.com/drolevar/agy-import/actions/runs/47353957278",
         "status": "running"
       }
     },
