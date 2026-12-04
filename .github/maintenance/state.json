@@ -251,6 +251,8 @@
         "commit_sha": "ef140927cbc8ae7e7b1132d53925a09c852d101f",
         "fingerprint": "1.5.23:c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c",
         "helper_version": "0.1.4",
+        "published_commit": "ef140927cbc8ae7e7b1132d53925a09c852d101f",
+        "published_tag": "helper/v0.1.4",
         "reservation_id": "release-ef140927cbc8ae7e7b1132d53925a09c852d101f-1-0807e1e4ea4f",
         "reservations": [
           {
@@ -264,7 +266,7 @@
         ],
         "run_id": 47353957278,
         "run_url": "https://github.com/drolevar/agy-import/actions/runs/47353957278",
-        "status": "running"
+        "status": "published"
       }
     },
     "queue": [
