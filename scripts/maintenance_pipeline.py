@@ -21,6 +21,7 @@ import check_agy_release as state_store
 import maintenance_automerge as automerge
 import maintenance_repair as repair
 import publication_lifecycle as publication
+import test_first
 
 UPSTREAM = 'google-antigravity/antigravity-cli'
 MIN_VERSION = (1, 5, 21)
@@ -477,7 +478,8 @@ def guarded_merge(repo, number, snapshot, dry_run):
         path = Path(directory) / 'validate_pr_policy.py'
         path.write_text(policy)
         return automerge.merge_candidate(repo, str(number), str(path), snapshot['main'],
-                                         expected_head=snapshot['head'], allow_deferred=False)
+                                         expected_head=snapshot['head'], allow_deferred=False,
+                                         generated_tree=snapshot.get('generated_tree'))
 
 
 def complete(repo, fp, result, dry_run):
@@ -526,6 +528,12 @@ def advance_merged(repo, fp, pr, task, dry_run):
     commit = (pr.get('mergeCommit') or {}).get('oid')
     if not commit or not SHA.fullmatch(commit):
         raise RuntimeError('merged PR has no exact merge commit')
+    intent_record = task.get('merge_intent', {})
+    if intent_record.get('generated_tree'):
+        merged = publication.api(repo, 'git/commits/' + commit)
+        if ([p['sha'] for p in merged['parents']] != [intent_record['base']]
+                or merged['tree']['sha'] != intent_record['generated_tree']):
+            raise RuntimeError('mechanical squash commit differs from verified base/tree; publication refused')
     data = json.loads(gh(['api', f'repos/{repo}/contents/release/intent.json?ref={commit}']).stdout)
     import base64
     intent = json.loads(base64.b64decode(data['content']))
@@ -621,6 +629,24 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
         snapshot = git_snapshot(number, candidate['headRefOid'])
         if snapshot.get('head_changed'):
             return {'status': 'head_changed', 'pr': number}
+        if (queued_fp == fp and snapshot['behind'] and candidate['headRefName'] == test_first.branch_name(fp)
+                and task.get('probes')):
+            # Rebuild an owned mechanical tree on new main before generic updates.
+            old_base = git('merge-base', snapshot['main'], snapshot['head']).stdout.strip()
+            if test_first.matching_tree(fp, task, candidate, dict(snapshot, main=old_base)):
+                base = snapshot['main']
+                result = test_first.ensure_probe(repo, state, blob, fp, base, dry_run)
+                if result['status'] == 'blocked':
+                    return block(repo, fp, state, blob, result['reason'], dry_run)
+                if result['status'] == 'passed':
+                    return test_first.create_pr(repo, fp, base, result, dry_run, previous_head=snapshot['head'])
+                if result['status'] != 'incompatible':
+                    return result
+                context = (f'Native preflight on new main {base} reproduced {result["failure"]}. '
+                           f'Evidence: https://github.com/{repo}/actions/runs/{result["run_id"]}')
+                repaired = repair.dispatch_repair(repo, number, 'integration', 'base-'+base, snapshot['head'],
+                                                  dry_run=dry_run, diagnostic_context=context)
+                return {'status':'integration_repair', 'fingerprint':fp, 'result':repaired}
         if snapshot['behind'] and snapshot['protected_base_differences']:
             outcome = refresh_branch(repo, queued_fp, candidate, snapshot, state, blob, dry_run)
             if outcome in {'conflict', 'blocked', 'rejected', 'uncertain'}:
@@ -636,11 +662,25 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
             return block(repo, fp, state, blob,
                          'Existing certified/published target has no recorded PR. Recover its exact merge and release provenance before advancing.',
                          dry_run)
+        base = test_first.main_sha(repo)
+        outcome = test_first.ensure_probe(repo, state, blob, fp, base, dry_run)
+        if outcome['status'] == 'blocked':
+            return block(repo, fp, state, blob, outcome['reason'], dry_run)
+        if outcome['status'] == 'passed':
+            return test_first.create_pr(repo, fp, base, outcome, dry_run)
+        if outcome['status'] != 'incompatible':
+            return outcome
+        # The durable receipt binds two matching semantic failures to this base
+        # and exact fingerprint. Dispatch through the original paid allocator.
         if dry_run:
-            return {'status': 'would_dispatch_initial', 'fingerprint': fp,
-                    'attempts_consumed': state['attempted'].get(fp, {}).get('count', 0)}
-        result = state_store.dispatch_initial(repo, state['observed'][fp], dry_run=False)
-        return {'status': 'initial_reconciled', 'fingerprint': fp, 'result': result}
+            return {'status': 'would_dispatch_initial', 'fingerprint': fp, 'failure': outcome['failure']}
+        if test_first.main_sha(repo) != base:
+            return {'status': 'base_changed'}
+        context = (f'Existing adapter at {base} failed twice: {outcome["failure"]}. '
+                   f'Native evidence: https://github.com/{repo}/actions/runs/{outcome["run_id"]}')
+        result = state_store.dispatch_initial(repo, state['observed'][fp], diagnostic_context=context)
+        return {'status': 'initial_reconciled', 'fingerprint': fp, 'result': result,
+                'preflight_run': outcome['run_id'], 'failure': outcome['failure']}
     snapshot = git_snapshot(number, pr['headRefOid'])
     if snapshot.get('head_changed'):
         return {'status': 'head_changed', 'pr': number}
@@ -655,12 +695,15 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
                 state, blob = state_store.remote_state(repo)
             return block(repo, fp, state, blob, 'Maintenance base refresh is ' + outcome + '; inspect its persisted receipt.', dry_run)
         return {'status': 'base_refresh_' + outcome, 'fingerprint': fp}
+    generated = test_first.matching_tree(fp, task, pr, snapshot)
     errors = metadata_errors(snapshot, fp, state)
     refresh = task.get('conflict_refresh') or {}
     if refresh.get('head') == snapshot['head']:
         errors.insert(0, 'Reconcile previously conflicting paths with main at ' + refresh['base'] +
                       ': ' + ', '.join(refresh['paths']) + '. Preserve both released functionality and the incoming candidate.')
     if errors:
+        if generated:
+            return block(repo, fp, state, blob, 'Generator metadata violates current release policy: ' + '; '.join(errors), dry_run)
         context = json.dumps({'current_main': snapshot['main'], 'required_repairs': errors,
                               'already_certified_builds': snapshot['main_builds']}, sort_keys=True)
         trigger = 'base-' + snapshot['main']
@@ -671,6 +714,9 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
     if pending:
         return {'status': 'awaiting_checks', 'pending': pending, 'fingerprint': fp}
     if failed:
+        if generated:
+            return block(repo, fp, state, blob,
+                         'Generated patch failed shipping CI; inspect failed checks before allocating AI: ' + ', '.join(failed), dry_run)
         run_id = failed_run_trigger(pr, failed)
         if not run_id:
             return {'status': 'blocked', 'reason': 'failed check lacks trusted Actions run identity', 'checks': failed}
@@ -687,6 +733,20 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
         return {'status': 'check_repair', 'fingerprint': fp, 'result': result}
     if missing:
         return {'status': 'awaiting_checks', 'missing': missing, 'fingerprint': fp}
+    if generated:
+        if any(checks.get(name) != 'SUCCESS' for name in automerge.REQUIRED_CHECKS):
+            return {'status': 'awaiting_checks', 'fingerprint': fp}
+        evidence = candidate_review_evidence(repo, fp, pr, snapshot)
+        parents = publication.api(repo, 'git/commits/' + evidence['commit'])['parents']
+        if [p['sha'] for p in parents] != [snapshot['main'], snapshot['head']]:
+            return {'status': 'awaiting_current_checks', 'fingerprint': fp}
+        snapshot['generated_tree'] = generated
+        task['merge_intent'] = {'head':snapshot['head'], 'base':snapshot['main'],
+                                'generated_tree':generated, 'candidate_evidence':evidence}
+        persist(repo, state, blob, 'Record verified mechanical tree and exact native evidence', dry_run)
+        result = guarded_merge(repo, number, snapshot, dry_run)
+        return {'status':'would_merge_generated' if dry_run else 'generated_merge_reconciled',
+                'fingerprint':fp, 'accepted_head':snapshot['head'], 'tree':generated, 'result':result}
     reviews = reviews_for(repo, number)
     current = [r for r in reviews if r.get('commit_id') == pr['headRefOid'] and r.get('user', {}).get('login') == automerge.COPILOT]
     if not current:
@@ -716,7 +776,7 @@ def run_tick(repo, dry_run):
     result = tick(repo, dry_run=dry_run)
     # These durable transitions have an immediately eligible successor but
     # create no PR/check event of their own. Re-read state under the same lock.
-    if not dry_run and result['status'] in {'published', 'evidence_review_reconciled'}:
+    if not dry_run and result['status'] in {'published', 'evidence_review_reconciled', 'preflight_inconclusive'}:
         result['next'] = tick(repo, dry_run=False)
     return result
 

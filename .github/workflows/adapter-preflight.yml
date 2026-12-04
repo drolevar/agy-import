@@ -1,0 +1,66 @@
+name: AGY adapter preflight
+run-name: adapter-probe-${{ inputs.reservation || 'rehearsal' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      reservation: {type: string, required: true}
+      fingerprint: {type: string, required: true}
+      base: {type: string, required: true}
+  pull_request:
+    paths:
+      - '.github/workflows/adapter-preflight.yml'
+      - 'scripts/adapter_probe.py'
+      - 'scripts/mechanical_patch.py'
+      - 'scripts/test_first.py'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && inputs.base == github.sha && vars.MAINTENANCE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: '1.27.4', cache: false}
+      - name: Build pinned discovery consumer
+        run: |
+          git clone --filter=blob:none https://github.com/drolevar/showagent.git "$RUNNER_TEMP/showagent-src"
+          cd "$RUNNER_TEMP/showagent-src"
+          git checkout 6a2756ac1556fdbb8ca8932c249bc57558287e7b
+          go build -o "$RUNNER_TEMP/showagent" ./cmd/showagent
+      - name: Exercise the existing adapter with an isolated exact-build registration
+        env:
+          FP: ${{ inputs.fingerprint }}
+          BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Rehearse a real build on the last helper before it was supported.
+            BASE=ef140927cbc8ae7e7b1132d53925a09c852d101f
+            FP=1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e
+          fi
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$BASE"
+          python3 scripts/adapter_probe.py "$FP" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/showagent"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            jq -e '.status == "passed"' "$RUNNER_TEMP/probe/result.json"
+            PYTHONPATH=scripts python3 - "$RUNNER_TEMP/probe/result.json" <<'PYTHON'
+          import json, sys
+          from mechanical_patch import generated_tree
+          with open(sys.argv[1]) as stream:
+              result = json.load(stream)
+          tree = generated_tree('.', result['base'], result['fingerprint'], result['binary'], result['run_id'])
+          print('Generated release tree:', tree)
+          PYTHON
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: adapter-preflight
+          path: ${{ runner.temp }}/probe
+          if-no-files-found: warn
+          retention-days: 90

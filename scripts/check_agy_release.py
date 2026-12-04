@@ -335,11 +335,11 @@ def upsert_blocked_issue(repo,fingerprint,identity,attempts,dry_run):
     gh(['issue','create','--repo',repo,'--title',title,'--body',body])
     return 'created'
 
-def dispatch_initial(repo,identity,dry_run=False):
+def dispatch_initial(repo,identity,dry_run=False,diagnostic_context=None):
     """Allocate the exact admitted build using the shared durable retry budget."""
     if not dry_run: ensure_state_branch(repo)
     state,blob_sha=remote_state(repo)
-    return process_release(repo,identity,state,blob_sha,True,dry_run)
+    return process_release(repo,identity,state,blob_sha,True,dry_run,diagnostic_context)
 
 
 def is_certified_release(identity):
@@ -348,7 +348,7 @@ def is_certified_release(identity):
                for b in profiles.get('builds',[]))
 
 
-def process_release(repo,identity,state,blob_sha,use_remote,dry_run):
+def process_release(repo,identity,state,blob_sha,use_remote,dry_run,diagnostic_context=None):
     digest=identity['asset_digest']
     fingerprint=identity['tag']+':'+digest
     state['observed'][fingerprint]=identity
@@ -397,7 +397,10 @@ def process_release(repo,identity,state,blob_sha,use_remote,dry_run):
     task.update({'status':'reserved','attempt':attempts+1,'release':identity,'reservation_id':reservation_id})
     state['tasks'][fingerprint]=task
     save_remote(repo,state,blob_sha,f"Reserve AGY maintenance attempt {attempts+1}")
-    cp=gh(['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest={digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}",'-f',f"reservation_id={reservation_id}"],check=False)
+    inputs=['workflow','run','agy-maintenance.lock.yml','--repo',repo,'--ref','main','-f',f"release_tag={identity['tag']}",'-f',f"release_digest={digest}",'-f',f"attempt={attempts+1}",'-f',f"fingerprint={fingerprint}",'-f',f"reservation_id={reservation_id}"]
+    if diagnostic_context:
+        inputs.extend(['-f', 'repair_context='+diagnostic_context])
+    cp=gh(inputs,check=False)
     print(cp.stdout,end=''); print(cp.stderr,end='',file=sys.stderr)
     if cp.returncode:
         reconcile_dispatch_result(repo,fingerprint,reservation_id,cp)

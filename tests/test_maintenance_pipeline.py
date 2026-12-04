@@ -213,6 +213,52 @@ class World:
 
 
 class HeartbeatSequenceTest(unittest.TestCase):
+    def test_generated_pr_without_review_advances_through_exact_squash_to_publication(self):
+        w = World()
+        w.adopt()
+        before = copy.deepcopy(w.state['attempted'])
+        tree = 'f'*40
+        with mock.patch.object(pipeline.test_first, 'matching_tree', return_value=tree), \
+             mock.patch.object(pipeline.publication, 'api', side_effect=[
+                 {'parents':[{'sha':MAIN},{'sha':HEAD21}]},
+                 {'parents':[{'sha':MAIN}], 'tree':{'sha':'0'*40}},
+                 {'parents':[{'sha':MAIN}], 'tree':{'sha':tree}}]):
+            result = w.tick()
+            self.assertEqual(result['status'], 'generated_merge_reconciled')
+            self.assertEqual(w.merge_calls[0][2]['generated_tree'], tree)
+            w.prs[18].update(state='MERGED', mergeCommit={'oid':MERGE})
+            with self.assertRaisesRegex(RuntimeError, 'publication refused'):
+                w.tick()
+            self.assertFalse(w.publication_calls)
+            self.assertEqual(w.tick()['status'], 'publication_pending')
+        self.assertEqual(w.publication_calls[0][0][1:3], (fp(21), MERGE))
+        self.assertEqual(w.mutations, [])
+        self.assertEqual(w.state['attempted'], before)
+
+    def test_existing_probe_inconclusive_never_dispatches_initial_agent(self):
+        w = World()
+        w.prs.pop(18)
+        del w.state['tasks'][fp(21)]['pr_number']
+        before = copy.deepcopy(w.state['attempted'])
+        with mock.patch.object(pipeline.test_first, 'main_sha', return_value=MAIN), \
+             mock.patch.object(pipeline.test_first, 'ensure_probe', return_value={'status':'preflight_inconclusive'}):
+            self.assertEqual(w.tick()['status'], 'preflight_inconclusive')
+        self.assertEqual(w.state['attempted'], before)
+        self.assertEqual(w.mutations, [])
+
+    def test_only_confirmed_failure_supplies_probe_evidence_to_agent(self):
+        w = World()
+        w.prs.pop(18)
+        del w.state['tasks'][fp(21)]['pr_number']
+        with mock.patch.object(pipeline.test_first, 'main_sha', return_value=MAIN), \
+             mock.patch.object(pipeline.test_first, 'ensure_probe', return_value={
+                 'status':'incompatible','failure':'exact retry failed', 'run_id':123}):
+            self.assertEqual(w.tick()['status'], 'initial_reconciled')
+        self.assertEqual(len(w.mutations), 1)
+        self.assertIn('agy-maintenance.lock.yml', w.mutations[0])
+        self.assertIn('/actions/runs/123', next(i for i in w.mutations[0] if i.startswith('repair_context=')))
+
+
     def test_legacy_adoption_preserves_budgets_published_and_historical_tasks(self):
         world=World(); before=copy.deepcopy(world.state)
         world.review()
@@ -500,7 +546,8 @@ class HeartbeatSequenceTest(unittest.TestCase):
         world.prs.pop(18)
         world.state['tasks'][fp(21)].pop('pr_number')
         before=copy.deepcopy(world.state)
-        self.assertEqual(world.tick(dry_run=True)['status'],'would_dispatch_initial')
+        with mock.patch.object(pipeline.test_first, 'main_sha', return_value=MAIN):
+            self.assertEqual(world.tick(dry_run=True)['status'],'would_dispatch_preflight')
         self.assertEqual(world.state,before)
         self.assertEqual(world.mutations,[])
         self.assertEqual(world.saves,[])

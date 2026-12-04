@@ -81,7 +81,7 @@ def outcome(output):
 
 class AutomergeRehearsal(unittest.TestCase):
     def run_case(self, *, pr=None, reviews=None, followups=(), response=None, policy_code=0,
-                 expected_head=None, allow_deferred=True, actionable=False):
+                 expected_head=None, allow_deferred=True, actionable=False, generated_tree=None):
         snapshots = [pr or eligible_pr(), *followups]
         reviews = [copy.deepcopy(APPROVAL)] if reviews is None else reviews
         response = merge_response() if response is None else response
@@ -115,8 +115,25 @@ class AutomergeRehearsal(unittest.TestCase):
                 code = automerge.main()
             else:
                 code = automerge.merge_candidate('drolevar/agy-import', '7', '/tmp/policy', BASE,
-                                                expected_head=expected_head, allow_deferred=allow_deferred)
+                                                expected_head=expected_head, allow_deferred=allow_deferred, generated_tree=generated_tree)
         return code, out.getvalue(), gh, policy
+
+    def test_no_review_exemption_only_for_exact_generated_tree_and_passing_checks(self):
+        for actual, checks, reviews, allowed in (
+            ('1'*40, CHECKS, [], True),
+            ('2'*40, CHECKS, [], False),
+            ('1'*40, CHECKS[:1], [], False),
+            ('1'*40, [CHECKS[0], dict(CHECKS[1], conclusion='NEUTRAL')], [], False),
+            ('1'*40, CHECKS, [dict(APPROVAL, state='CHANGES_REQUESTED')], False),
+        ):
+            with self.subTest(actual=actual, checks=checks, reviews=reviews):
+                with mock.patch.object(automerge.subprocess, 'check_output', return_value=actual):
+                    _, _, gh, _ = self.run_case(pr=eligible_pr(statusCheckRollup=checks), reviews=reviews,
+                                                expected_head=HEAD, generated_tree='1'*40)
+                if allowed:
+                    self.assert_guarded_mutation(gh, 'mergePullRequest')
+                else:
+                    self.assertFalse(self.mutations(gh))
 
     def mutations(self, gh):
         return [call.args[0] for call in gh.call_args_list

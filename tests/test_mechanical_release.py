@@ -1,0 +1,201 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import mechanical_patch as mechanical
+import adapter_probe as probe
+
+
+def git(cwd, *args):
+    return subprocess.check_output(["git", "-C", str(cwd), *args], text=True).strip()
+
+
+class MechanicalTreeTest(unittest.TestCase):
+    def test_entire_tree_matches_only_regenerated_patch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git(root, "init", "-q")
+            for path in mechanical.INPUTS:
+                file = root / path
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.write_bytes((ROOT / path).read_bytes())
+            git(root, "add", ".")
+            git(
+                root,
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-qm",
+                "trusted baseline",
+            )
+            base = git(root, "rev-parse", "HEAD")
+            fp = "1.99.1:" + "a" * 64
+            binary = "b" * 64
+            expected = mechanical.generated_tree(root, base, fp, binary, 17)
+            for name, content in mechanical.changes(
+                lambda p: (root / p).read_text(), fp, binary, 17
+            ).items():
+                (root / name).parent.mkdir(exist_ok=True, parents=True)
+                (root / name).write_text(content)
+            git(root, "add", ".")
+            self.assertEqual(git(root, "write-tree"), expected)
+            self.assertIn(
+                "1.99.1",
+                json.loads((root / "release/intent.json").read_text())[
+                    "supported_agy_builds"
+                ],
+            )
+            for change in ("logic", "mode", "extra"):
+                with self.subTest(change=change):
+                    git(root, "read-tree", expected)
+                    path = "internal/antigravity/install.go"
+                    if change == "mode":
+                        git(root, "update-index", "--chmod=+x", path)
+                    elif change == "extra":
+                        (root / "extra").symlink_to("release/intent.json")
+                        git(root, "add", "extra")
+                    else:
+                        with (root / path).open("a") as f:
+                            f.write("\n// unexpected content within an allowed file\n")
+                        git(root, "add", path)
+                    self.assertNotEqual(git(root, "write-tree"), expected)
+
+    def test_only_two_identical_semantic_failures_route_to_ai(self):
+        semantic = {
+            "status": "failed",
+            "failure": "controlled reply was not persisted in the original conversation",
+        }
+        timeout = {"status": "failed", "failure": "first native continuation timed out"}
+        run = unittest.mock.Mock(side_effect=[semantic, semantic])
+        self.assertEqual(probe.probe_outcome(run)["status"], "incompatible")
+        self.assertEqual(run.call_count, 2)
+        for results in (
+            [timeout],
+            [semantic, timeout],
+            [semantic, {"status": "passed"}],
+        ):
+            with self.assertRaises(ValueError):
+                probe.probe_outcome(unittest.mock.Mock(side_effect=results))
+
+
+class PreflightTransportTest(unittest.TestCase):
+    def test_native_receipt_binds_run_attempt_base_fingerprint_and_assertions(self):
+        import hashlib
+        import io
+        import zipfile
+        import test_first
+
+        base, binary, fp = "a" * 40, "b" * 64, "1.5.25:" + "c" * 64
+        run = {"id": 138, "run_attempt": 2}
+        result = dict(
+            status="passed",
+            base=base,
+            binary=binary,
+            fingerprint=fp,
+            run_id=138,
+            run_attempt=2,
+        )
+        checks = {key: "passed" for key in probe.REQUIRED_CHECKS | {"discovery"}}
+        assertions = dict(
+            status="passed", base=base, binary=binary, helper="e" * 64, checks=checks
+        )
+        for accepted, metadata, ev in [
+            (True, result, assertions),
+            (False, dict(result, run_attempt=1), assertions),
+            (False, dict(result, fingerprint="other"), assertions),
+            (False, result, dict(assertions, checks={})),
+        ]:
+            with self.subTest(metadata=metadata, assertions=ev):
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w") as archive:
+                    archive.writestr("result.json", json.dumps(metadata))
+                    archive.writestr("assertions-1.json", json.dumps(ev))
+                raw = buf.getvalue()
+                artifact = {
+                    "id": 10,
+                    "name": "adapter-preflight",
+                    "expired": False,
+                    "size_in_bytes": len(raw),
+                    "workflow_run": {"id": 138, "head_sha": base},
+                    "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                }
+                with (
+                    patch.object(test_first.api, "pages", return_value=[artifact]),
+                    patch.object(
+                        test_first.api,
+                        "fetch_zip",
+                        side_effect=lambda repo, i, f: f.write_bytes(raw),
+                    ),
+                ):
+                    if accepted:
+                        self.assertEqual(
+                            test_first.result_artifact("owner/repo", run, fp, base)[
+                                "artifact_id"
+                            ],
+                            10,
+                        )
+                    else:
+                        with self.assertRaises(ValueError):
+                            test_first.result_artifact("owner/repo", run, fp, base)
+
+    def test_failed_evidence_is_bounded_and_never_allocates_ai(self):
+        import test_first
+        from unittest import mock
+
+        base, fp = "a" * 40, "1.5.25:" + "b" * 64
+        state = {"observed": {fp: {}}, "tasks": {}, "attempted": {}}
+        with (
+            mock.patch.object(test_first.store, "save_remote") as save,
+            mock.patch.object(
+                test_first.store, "gh", return_value=mock.Mock(returncode=0)
+            ) as dispatch,
+            mock.patch.object(test_first.api, "pages") as runs,
+            mock.patch.object(
+                test_first, "result_artifact", side_effect=ValueError("expired")
+            ),
+        ):
+
+            def tick(dry=False):
+                return test_first.ensure_probe(
+                    "owner/repo", state, "blob", fp, base, dry
+                )["status"]
+
+            self.assertEqual(tick(True), "would_dispatch_preflight")
+            save.assert_not_called()
+            for attempt in (1, 2):
+                self.assertEqual(tick(), "preflight_dispatched")
+                reservation = state["tasks"][fp]["probes"][base][-1]["reservation"]
+                run = {
+                    "id": attempt,
+                    "event": "workflow_dispatch",
+                    "head_repository": {"full_name": "owner/repo"},
+                    "display_title": "adapter-probe-" + reservation,
+                    "path": ".github/workflows/adapter-preflight.yml",
+                    "head_branch": "main",
+                    "head_sha": base,
+                    "status": "queued",
+                    "html_url": "https://example.test/run",
+                    "conclusion": None,
+                }
+                runs.return_value = [run]
+                self.assertEqual(tick(), "awaiting_preflight")
+                run.update(status="completed", conclusion="success")
+                self.assertEqual(tick(), "preflight_inconclusive")
+            self.assertEqual(tick(), "blocked")
+            self.assertEqual(dispatch.call_count, 2)
+            self.assertTrue(
+                all(
+                    c.args[0][2] == "adapter-preflight.yml"
+                    for c in dispatch.call_args_list
+                )
+            )
+            self.assertFalse(state["attempted"])
