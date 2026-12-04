@@ -71,6 +71,18 @@
         "tag": "1.5.23",
         "version": "1.5.23"
       }
+    },
+    "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e": {
+      "count": 1,
+      "last_attempt": 1,
+      "last_release": {
+        "asset_digest": "65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e",
+        "asset_name": "agy_cli_linux_x64.tar.gz",
+        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.24/agy_cli_linux_x64.tar.gz",
+        "published_at": "2026-12-04T06:02:50Z",
+        "tag": "1.5.24",
+        "version": "1.5.24"
+      }
     }
   },
   "blocked": {},
@@ -722,6 +734,19 @@
       "terminal_outcome": "agent_completed_pr",
       "terminal_run_id": 47344348739,
       "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47344348739"
+    },
+    "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e": {
+      "attempt": 1,
+      "release": {
+        "asset_digest": "65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e",
+        "asset_name": "agy_cli_linux_x64.tar.gz",
+        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.24/agy_cli_linux_x64.tar.gz",
+        "published_at": "2026-12-04T06:02:50Z",
+        "tag": "1.5.24",
+        "version": "1.5.24"
+      },
+      "reservation_id": "initial-1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e-1-405dd121b00f",
+      "status": "reserved"
     }
   }
 }
