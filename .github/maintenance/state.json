@@ -134,7 +134,24 @@
     "active_fingerprint": "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
     "admission_min_version": "1.5.21",
     "completed": {},
-    "publications": {},
+    "publications": {
+      "824f09c76f11a4039b9c299737acda45fafd6d8b": {
+        "attempts": 1,
+        "commit_sha": "824f09c76f11a4039b9c299737acda45fafd6d8b",
+        "fingerprint": "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
+        "helper_version": "0.1.2",
+        "reservation_id": "release-824f09c76f11a4039b9c299737acda45fafd6d8b-1-3ec642f5adbd",
+        "reservations": [
+          {
+            "attempt": 1,
+            "created_at": "2026-12-04T10:26:56.100627+00:00",
+            "reservation_id": "release-824f09c76f11a4039b9c299737acda45fafd6d8b-1-3ec642f5adbd",
+            "status": "reserved"
+          }
+        ],
+        "status": "reserved"
+      }
+    },
     "queue": [
       "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
       "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b",
