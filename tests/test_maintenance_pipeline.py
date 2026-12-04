@@ -197,7 +197,7 @@ class World:
     def adopt(self):
         pipeline.admit(self.state,pipeline.release_identities(self.upstream()),self.rest_prs(),REPO)
 
-    def tick(self,dry_run=False):
+    def tick(self,dry_run=False,controller=pipeline.tick):
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict(os.environ,{'AUTO_RELEASE_ENABLED':'true','MAINTENANCE_ENABLED':'true'}))
             stack.enter_context(mock.patch.object(state_store,'ensure_state_branch'))
@@ -209,7 +209,7 @@ class World:
             stack.enter_context(mock.patch.object(pipeline,'candidate_review_evidence',self.candidate_evidence))
             stack.enter_context(mock.patch.object(pipeline,'guarded_merge',side_effect=self.merge))
             stack.enter_context(mock.patch.object(pipeline.publication,'advance',side_effect=self.advance))
-            return pipeline.tick(REPO,dry_run=dry_run)
+            return controller(REPO,dry_run=dry_run)
 
 
 class HeartbeatSequenceTest(unittest.TestCase):

@@ -1,0 +1,61 @@
+name: Maintenance approval follow-up
+
+on:
+  workflow_run:
+    workflows: ["Helper and native certification"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  observe:
+    if: >-
+      vars.MAINTENANCE_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((github.event.workflow_run.event == 'pull_request' &&
+        startsWith(github.event.workflow_run.head_branch, 'maintenance/agy-')) ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    outputs:
+      approved: ${{ steps.wait.outputs.approved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - id: wait
+        name: Observe the active maintenance head outside the controller lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_PR_HEAD: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_sha || '' }}
+        run: python3 scripts/maintenance_approval.py
+
+  reconcile:
+    needs: observe
+    if: vars.MAINTENANCE_ENABLED == 'true' && needs.observe.outputs.approved == 'true'
+    concurrency:
+      group: agy-maintenance-controller
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Re-evaluate all queue and merge guards from trusted main
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+          MAINTENANCE_ENABLED: ${{ vars.MAINTENANCE_ENABLED }}
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+        run: python3 scripts/maintenance_pipeline.py

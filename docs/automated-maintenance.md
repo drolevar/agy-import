@@ -60,6 +60,11 @@ not evidence that the complete release lifecycle has been commissioned.
    every exact candidate, runs client/helper integration and controlled-provider
    native certification, and validates compatibility evidence. For maintenance
    PRs, the harness, validator, and bundle builder come from trusted `main`.
+   After successful helper CI on a same-repository maintenance PR, a read-only
+   approval observer watches the active PR head for up to 30 polls, 30 seconds apart.
+   Successful helper CI on main can also recover an already-approved active head.
+   The observer waits outside the controller lock. An effective approval wakes
+   the existing serialized controller, which independently rechecks all guards.
 9. Helper CI publishes `native-certification-evidence` and
    `certified-helper-candidate` artifacts. The latter contains the tested helper,
    exact-build manifest, full certification evidence, and checksums. Its provenance
@@ -92,7 +97,9 @@ not evidence that the complete release lifecycle has been commissioned.
 14. Only a non-draft release with the correct peeled tag, exact commit, active build
     membership, complete assets, and matching frozen hashes completes the item.
     The next queued PR then receives the next version and cumulative target set.
-    A `published` bookkeeping entry alone is not completion proof.
+    A `published` bookkeeping entry alone is not completion proof. After verifying
+   publication the controller immediately rereads the queue once, allowing the
+   next reservation to proceed without waiting for a scheduled run.
 
 ## Release bundle and recovery
 
