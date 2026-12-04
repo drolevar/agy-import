@@ -688,16 +688,16 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
     if not current:
         return request_review(repo, fp, pr, snapshot, state, blob, dry_run)
     approved, requested, latest, actionable = automerge.review_decision(repo, number, pr['headRefOid'], reviews)
-    prior_request = task.get('review_requests', {}).get(snapshot['head'], {})
-    if latest and latest['state'] == 'COMMENTED' and (
-            prior_request.get('supersedes') == latest['id']
-            or (not prior_request and 'certified-helper-candidate' in (latest.get('body') or ''))):
-        return request_review(repo, fp, pr, snapshot, state, blob, dry_run, supersedes=latest['id'])
     if actionable:
         result = repair.dispatch_repair(repo, number, 'review', 'review-' + str(latest['id']),
                                         pr['headRefOid'], dry_run=dry_run)
         return {'status': 'review_repair', 'fingerprint': fp, 'result': result}
     if not approved or requested:
+        prior_request = task.get('review_requests', {}).get(snapshot['head'], {})
+        if not requested and latest and latest['state'] == 'COMMENTED' and (
+                prior_request.get('supersedes') == latest['id']
+                or (not prior_request and 'certified-helper-candidate' in (latest.get('body') or ''))):
+            return request_review(repo, fp, pr, snapshot, state, blob, dry_run, supersedes=latest['id'])
         if not requested and review_predates_evidence(pr, latest):
             return request_review(repo, fp, pr, snapshot, state, blob, dry_run)
         return {'status': 'awaiting_approval', 'fingerprint': fp, 'head': pr['headRefOid']}

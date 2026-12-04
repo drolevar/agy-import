@@ -286,6 +286,21 @@ class HeartbeatSequenceTest(unittest.TestCase):
                 self.assertEqual(world.state['attempted'][fp(21)]['count'],1+int(case=='current'))
                 self.assertEqual(world.merge_calls,[])
 
+    def test_candidate_artifact_mention_cannot_override_review_decision(self):
+        for findings,approval,expected in ((True,False,'review_repair'),
+                                          (False,True,'merge_reconciled'),
+                                          (False,False,'awaiting_review')):
+            with self.subTest(expected=expected):
+                world=World()
+                world.review(findings=findings)
+                current=world.reviews[18][0]
+                current['body']='Current certified-helper-candidate reviewed.'
+                if approval:
+                    world.reviews[18].insert(0,dict(current,id=87,state='APPROVED'))
+                self.assertEqual(world.tick()['status'],expected)
+                requests=[c for c in world.mutations if c[1].endswith('/copilot-code-review')]
+                self.assertEqual(len(requests),int(expected=='awaiting_review'))
+
     def test_commented_before_required_ci_gets_one_after_ci_review_request(self):
         world=World(); world.review()
         world.reviews[18][0]['submitted_at']='2026-12-03T11:00:00Z'
