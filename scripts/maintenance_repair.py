@@ -16,7 +16,7 @@ def json_pages(text):
         result.extend(page); rest=rest[end:].lstrip()
     return result
 
-def actionable_review(repo,number,head,trigger_id):
+def actionable_review(repo,number,head,trigger_id,*,allow_carried=True):
     """Recheck the trusted current-head review before spending an AI attempt."""
     match=re.fullmatch(r'(?:review-)?(\d+)',str(trigger_id))
     if not match: return False,'review trigger has no stable review id'
@@ -59,7 +59,7 @@ def actionable_review(repo,number,head,trigger_id):
                     continue
                 if (comment.get('pullRequestReview') or {}).get('databaseId')==review_id:
                     return True,'current review has unresolved inline findings'
-                if comment.get('databaseId') in carried_ids:
+                if allow_carried and comment.get('databaseId') in carried_ids:
                     return True,'current review carries an unresolved inline finding'
             if comments.get('pageInfo',{}).get('hasNextPage'):
                 raise RuntimeError('review thread exceeds bounded comment lookup')

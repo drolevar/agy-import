@@ -90,13 +90,17 @@ def has_active_reservation(task):
     active=task.get('active_repair') or {}
     return task.get('status') in ACTIVE_RESERVATION_STATUSES or active.get('status') in {'reserved','dispatched','running'}
 
-def repair_trigger_key(head,reason,trigger_id):
+def normalized_repair_trigger(reason,trigger_id):
     trigger_id=str(trigger_id)
     if reason=='review' or reason.startswith('copilot-review:'):
         reason='review'; trigger_id=trigger_id.removeprefix('review-')
     elif reason.startswith('check-'):
         reason='check'
         if re.fullmatch(r'run-\d+',trigger_id): trigger_id+='-attempt-1'
+    return reason,trigger_id
+
+def repair_trigger_key(head,reason,trigger_id):
+    reason,trigger_id=normalized_repair_trigger(reason,trigger_id)
     raw=json.dumps([head,reason,trigger_id],ensure_ascii=True,separators=(',',':'))
     return hashlib.sha256(raw.encode()).hexdigest()
 
