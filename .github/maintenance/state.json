@@ -143,7 +143,7 @@
     }
   },
   "pipeline": {
-    "active_fingerprint": null,
+    "active_fingerprint": "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e",
     "admission_min_version": "1.5.21",
     "completed": {
       "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
