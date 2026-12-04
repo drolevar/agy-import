@@ -737,6 +737,10 @@
     },
     "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e": {
       "attempt": 1,
+      "merge_intent": {
+        "base": "6070a59f90dd31e02a96cb4d4f9763bd553e9c68",
+        "head": "a1ba3df2e4ae369935f30746ea07efa57b0d5736"
+      },
       "pr_number": 27,
       "release": {
         "asset_digest": "65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e",
