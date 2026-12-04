@@ -155,7 +155,7 @@
     }
   },
   "pipeline": {
-    "active_fingerprint": "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e",
+    "active_fingerprint": null,
     "admission_min_version": "1.5.21",
     "completed": {
       "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
@@ -172,6 +172,11 @@
         "commit": "ef140927cbc8ae7e7b1132d53925a09c852d101f",
         "status": "published",
         "tag": "helper/v0.1.4"
+      },
+      "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e": {
+        "commit": "f8b1ce0cbfab9b9124e6851ffcdee56e99eac538",
+        "status": "published",
+        "tag": "helper/v0.1.5"
       }
     },
     "publications": {
@@ -322,9 +327,7 @@
         "status": "published"
       }
     },
-    "queue": [
-      "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e"
-    ],
+    "queue": [],
     "schema_version": 1
   },
   "published": {
