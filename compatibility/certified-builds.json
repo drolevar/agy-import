@@ -11,8 +11,21 @@
       "effective_binary_name": "antigravity",
       "effective_binary_sha256": "315ce537334df8812d7936b417e2e1adb6327fd4671b1826227b954b8163fb7f",
       "status": "certified",
-      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47031426967",
-      "certification_note": "Controlled-provider native certification passed in the maintenance agent sandbox (workflow run 47031426967) with a localhost synthetic provider; not Google-hosted provider evidence."
+      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47319166595",
+      "certification_note": "Controlled-provider native certification passed in the maintenance agent sandbox (workflow run 47319166595) with a localhost synthetic provider; not Google-hosted provider evidence."
+    },
+    {
+      "version": "1.5.21",
+      "release_tag": "1.5.21",
+      "os": "linux",
+      "arch": "amd64",
+      "archive_name": "agy_cli_linux_x64.tar.gz",
+      "archive_sha256": "45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
+      "effective_binary_name": "antigravity",
+      "effective_binary_sha256": "e8f95b916fc56ee3f79a00c246532cd38657735b1b7ae71a84a9933fbbc09813",
+      "status": "certified",
+      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47313360906",
+      "certification_note": "Controlled-provider native certification passed in cloud CI (Helper and native certification run 47313360906, pre-repair PR test revision); the published manifest records the trusted certified-helper-candidate provenance for the released helper. This is synthetic localhost provider evidence, not Google-hosted provider evidence."
     },
     {
       "version": "1.5.20",
