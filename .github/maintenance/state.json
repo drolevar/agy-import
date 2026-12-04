@@ -430,16 +430,6 @@
       "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47313749973"
     },
     "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b": {
-      "active_repair": {
-        "attempt": 2,
-        "head_sha": "8e109c73d8da9952952e2edd15a878f1085125ee",
-        "reservation_id": "repair-1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b-2-e14ec3082706",
-        "run_id": 47319166595,
-        "status": "dispatched",
-        "triggers": [
-          "integration:base-824f09c76f11a4039b9c299737acda45fafd6d8b"
-        ]
-      },
       "attempt": 2,
       "base_refreshes": {
         "5eee94bddb8af05db3d2c7b99d60879e214d99da:bedbf9058d76b45d593ac5ceed48356d0921b391": {
@@ -497,21 +487,23 @@
         "f8896d96222e590600a49cc5102bf8ab17f343fa82f75a57107f4b95c6ffb3f9": {
           "attempt": 2,
           "head_sha": "8e109c73d8da9952952e2edd15a878f1085125ee",
+          "outcome": "repair_completed_new_head",
           "reason": "integration",
           "reservation_id": "repair-1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b-2-e14ec3082706",
+          "terminal_run_id": 47319166595,
           "trigger_id": "base-824f09c76f11a4039b9c299737acda45fafd6d8b"
         }
       },
       "reservation_id": "repair-1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b-2-e14ec3082706",
       "run_id": 47319166595,
       "run_url": "https://github.com/drolevar/agy-import/actions/runs/47319166595",
-      "status": "dispatched",
-      "terminal_at": "2026-12-03T04:02:34.185968+00:00",
+      "status": "in_progress",
+      "terminal_at": "2026-12-04T10:54:39.177433+00:00",
       "terminal_conclusion": "success",
-      "terminal_kind": "initial",
-      "terminal_outcome": "agent_completed_pr",
-      "terminal_run_id": 47031426967,
-      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47031426967"
+      "terminal_kind": "repair",
+      "terminal_outcome": "repair_completed_new_head",
+      "terminal_run_id": 47319166595,
+      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47319166595"
     }
   }
 }
