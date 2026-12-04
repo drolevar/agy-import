@@ -623,6 +623,7 @@
     },
     "1.5.23:c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c": {
       "attempt": 1,
+      "pr_number": 25,
       "release": {
         "asset_digest": "c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c",
         "asset_name": "agy_cli_linux_x64.tar.gz",
@@ -634,7 +635,13 @@
       "reservation_id": "initial-1.5.23:c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c-1-42af92924f0c",
       "run_id": 47344348739,
       "run_url": "https://github.com/drolevar/agy-import/actions/runs/47344348739",
-      "status": "dispatched"
+      "status": "in_progress",
+      "terminal_at": "2026-12-04T13:37:24.466567+00:00",
+      "terminal_conclusion": "success",
+      "terminal_kind": "initial",
+      "terminal_outcome": "agent_completed_pr",
+      "terminal_run_id": 47344348739,
+      "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47344348739"
     }
   }
 }
