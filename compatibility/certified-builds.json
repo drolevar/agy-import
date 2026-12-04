@@ -2,6 +2,19 @@
   "schema_version": 1,
   "builds": [
     {
+      "version": "1.5.25",
+      "release_tag": "1.5.25",
+      "os": "linux",
+      "arch": "amd64",
+      "archive_name": "agy_cli_linux_x64.tar.gz",
+      "archive_sha256": "1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210",
+      "effective_binary_name": "antigravity",
+      "effective_binary_sha256": "f3eb9b40b736feb411c086e41f2bb314af91470c60d4fe1973125482f983e449",
+      "status": "certified",
+      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47506549032",
+      "certification_note": "Exact Linux/amd64 candidate passed the controlled localhost native preflight."
+    },
+    {
       "version": "1.5.24",
       "release_tag": "1.5.24",
       "os": "linux",
