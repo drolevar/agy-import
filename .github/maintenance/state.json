@@ -301,6 +301,10 @@
         }
       },
       "last_reason": "review",
+      "merge_intent": {
+        "base": "bedbf9058d76b45d593ac5ceed48356d0921b391",
+        "head": "fddaa076657accf38a27a080147277f1fa91018e"
+      },
       "pr_number": 18,
       "release": {
         "asset_digest": "45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
