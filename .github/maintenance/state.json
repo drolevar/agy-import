@@ -339,6 +339,20 @@
         "6b1da827398fa7d61d993663f4731bdfea1507f3": {
           "requested_at": "2026-12-03T19:16:33.909749+00:00",
           "status": "requested"
+        },
+        "fddaa076657accf38a27a080147277f1fa91018e": {
+          "evidence": {
+            "artifact_id": 15830806010,
+            "commit": "29c9c646b0b8e64700910f9c6a5f1157e383612a",
+            "digest": "sha256:42b798e847f5dc7f70856d7b1bd51aa0f14d3b0885f9700209d6fe64e9b99703",
+            "head": "fddaa076657accf38a27a080147277f1fa91018e",
+            "helper_version": "0.1.2",
+            "run_attempt": 1,
+            "run_id": 47314631661
+          },
+          "requested_at": "2026-12-04T10:20:33.987920+00:00",
+          "status": "reserved",
+          "supersedes": null
         }
       },
       "run_id": 47313749973,
