@@ -449,8 +449,9 @@
         "95296e540fad2207ab15f92edc4c4d2ab9e6b2df:824f09c76f11a4039b9c299737acda45fafd6d8b": {
           "base": "824f09c76f11a4039b9c299737acda45fafd6d8b",
           "checks": 0,
+          "detail": "gh: merge conflict between base and head (HTTP 422)\n{\"message\":\"merge conflict between base and head\",\"documentation_url\":\"https://docs.github.com/rest/pulls/pulls#update-a-pull-request-branch\",\"status\":\"422\"}",
           "head": "95296e540fad2207ab15f92edc4c4d2ab9e6b2df",
-          "status": "reserved"
+          "status": "conflict"
         },
         "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8:96bc8497d88f65609a2c0486a2a9dc5071b6d453": {
           "base": "96bc8497d88f65609a2c0486a2a9dc5071b6d453",
