@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 
+from candidate_review_evidence import candidate_review_evidence, review_comment
 import check_agy_release as state_store
 import maintenance_automerge as automerge
 import maintenance_repair as repair
@@ -354,7 +355,17 @@ def failed_run_trigger(pr, failed):
     return None
 
 
-def request_review(repo, fp, pr, state, blob, dry_run):
+def deliver_evidence_review(repo, number, fp, evidence):
+    cp = gh(['api', f'repos/{repo}/issues/{number}/comments', '-X', 'POST',
+             '-f', 'body=' + review_comment(repo, fp, evidence)], check=False)
+    status = 'comment_uncertain'
+    if cp.returncode == 0:
+        cp = gh(['api', f'repos/{repo}/pulls/{number}/copilot-code-review', '-X', 'POST'], check=False)
+        status = 'requested' if cp.returncode == 0 else 'review_request_uncertain'
+    return status
+
+
+def request_review(repo, fp, pr, snapshot, state, blob, dry_run, supersedes=None):
     head = pr['headRefOid']
     receipts = state['tasks'][fp].setdefault('review_requests', {})
     if head in receipts:
@@ -364,16 +375,97 @@ def request_review(repo, fp, pr, state, blob, dry_run):
             if age.total_seconds() >= 3600:
                 return block(repo, fp, state, blob, 'No current-head Copilot review appeared within one hour of its reserved request; inspect review integration before retrying.', dry_run)
         return {'status': 'awaiting_review', 'head': head}
+    evidence = candidate_review_evidence(repo, fp, pr, snapshot)
     if dry_run:
-        return {'status': 'would_request_review', 'head': head}
-    receipts[head] = {'status': 'reserved', 'requested_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+        return {'status': 'would_request_review', 'evidence': evidence}
+    receipts[head] = {'status': 'reserved', 'requested_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                      'evidence': evidence, 'supersedes': supersedes}
     persist(repo, state, blob, 'Reserve one Copilot review request for maintenance head', False)
-    cp = gh(['api', f'repos/{repo}/pulls/{pr["number"]}/copilot-code-review', '-X', 'POST'], check=False)
+    status = deliver_evidence_review(repo, pr['number'], fp, evidence)
     fresh, fresh_blob = state_store.remote_state(repo)
     receipt = fresh['tasks'][fp]['review_requests'][head]
-    receipt['status'] = 'requested' if cp.returncode == 0 or '409' in (cp.stderr or '') else 'uncertain'
+    receipt['status'] = status
     persist(repo, fresh, fresh_blob, 'Record Copilot review request outcome', False)
     return {'status': 'awaiting_review', 'head': head, 'request': receipt['status']}
+
+
+def recover_no_change_review(repo, fp, pr, state, blob, dry_run):
+    """A completed same-head repair may need an independent evidence review."""
+    task, blocked = state['tasks'][fp], state['blocked'][fp]
+    head = pr['headRefOid']
+    review_ids = set()
+    for trigger in task.get('repair_triggers', {}).values():
+        if (trigger.get('head_sha') != head or trigger.get('outcome') != 'repair_success_no_new_head'
+                or trigger.get('terminal_run_id') != blocked['run_id']
+                or trigger.get('reservation_id') != task['reservation_id']):
+            continue
+        reason, trigger_id = state_store.normalized_repair_trigger(trigger.get('reason', ''), trigger.get('trigger_id'))
+        if reason == 'review' and re.fullmatch(r'[1-9][0-9]*', trigger_id):
+            review_ids.add(int(trigger_id))
+    if not review_ids:
+        return None
+    checks = automerge.check_successes(pr)
+    if any(checks.get(name) != 'SUCCESS' for name in automerge.REQUIRED_CHECKS):
+        return None
+    if any(status in automerge.PENDING_CHECKS for status in checks.values()):
+        return None
+    snapshot = git_snapshot(pr['number'], head)
+    # Bind the candidate to its tested head/base. The normal queue refreshes
+    # against current main and reapplies all release policy before any merge.
+    if snapshot.get('head_changed'):
+        return None
+    reviews = reviews_for(repo, pr['number'])
+    approved, requested, latest, actionable = automerge.review_decision(repo, pr['number'], head, reviews)
+    if not latest:
+        return None
+    receipts = task.setdefault('evidence_reviews', {})
+    receipt = receipts.get(head)
+    floor = max(max(review_ids), (receipt or {}).get('review_id', 0))
+    requested_at = (receipt or {}).get('requested_at', '')
+
+    def newer(review):
+        return review['id'] > floor and review.get('submitted_at', '') >= requested_at
+
+    # review_decision folds dismissals and later actionable reviews. A later
+    # informational COMMENTED review leaves a genuine effective approval intact.
+    fresh_approval = approved and not requested and any(
+        r.get('commit_id') == head and (r.get('user') or {}).get('login') == automerge.COPILOT
+        and r.get('state') == 'APPROVED' and newer(r) for r in reviews)
+    fresh_finding = False
+    if newer(latest) and actionable:
+        fresh_finding, _ = repair.actionable_review(repo, pr['number'], head, latest['id'], allow_carried=False)
+    if fresh_approval or fresh_finding:
+        evidence = candidate_review_evidence(repo, fp, pr, snapshot)
+        if requested_at and evidence != receipt['evidence']:
+            return {'status': 'blocked', 'reason': 'candidate evidence changed after review request'}
+        record = receipts.setdefault(head, {'status': 'independent_review', 'evidence': evidence})
+        record['reconciled_review_id'] = latest['id']
+        record.setdefault('prior_blocks', []).append(state['blocked'].pop(fp))
+        persist(repo, state, blob, 'Reconcile newer independent review after no-change repair', dry_run)
+        return {'status': 'evidence_review_reconciled', 'head': head}
+    if requested_at:
+        if (datetime.datetime.now(datetime.timezone.utc) -
+                datetime.datetime.fromisoformat(requested_at)) >= datetime.timedelta(hours=1):
+            return {'status': 'blocked', 'reason': 'No qualifying evidence review',
+                    'head': head, 'request': receipt['status'], 'review_id': latest['id']}
+        return {'status': 'awaiting_evidence_review', 'head': head, 'request': receipt['status'],
+                'blocking_review_id': latest['id'], 'blocked_reason': blocked['reason']}
+    if latest['id'] < max(review_ids) or latest['state'] != 'COMMENTED':
+        return None
+    evidence = candidate_review_evidence(repo, fp, pr, snapshot)
+    if dry_run:
+        return {'status': 'would_request_evidence_review', 'evidence': evidence}
+    # Reserve both outward effects first. A lost response cannot spend another review.
+    receipts.setdefault(head, {}).update({
+        'status': 'reserved', 'review_id': latest['id'], 'evidence': evidence,
+        'requested_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    })
+    persist(repo, state, blob, 'Reserve one independently verified evidence review', False)
+    status = deliver_evidence_review(repo, pr['number'], fp, evidence)
+    fresh, fresh_blob = state_store.remote_state(repo)
+    fresh['tasks'][fp]['evidence_reviews'][head]['status'] = status
+    persist(repo, fresh, fresh_blob, 'Record evidence review delivery', False)
+    return {'status': 'awaiting_evidence_review', 'head': head, 'request': status}
 
 
 def guarded_merge(repo, number, snapshot, dry_run):
@@ -492,6 +584,16 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
         return {'status': 'idle'}
     task = state['tasks'].get(fp, {})
     if fp in state['blocked']:
+        blocked = state['blocked'][fp]
+        if (blocked.get('reason') == 'repair_success_no_new_head' and blocked.get('run_id')
+                and task.get('terminal_kind') == 'repair' and task.get('status') == 'repair_no_output'
+                and task.get('terminal_run_id') == blocked['run_id'] and task.get('reservation_id')
+                and task.get('pr_number')):
+            pr = read_pr(repo, task['pr_number'])
+            if pr.get('state') == 'OPEN' and eligible_pr(repo, pr, fp):
+                recovery = recover_no_change_review(repo, fp, pr, state, blob, dry_run)
+                if recovery:
+                    return recovery
         if state['blocked'][fp].get('stage') == 'infrastructure' and not dry_run:
             report_block(repo, fp, state['blocked'][fp])
         return {'status': 'blocked', 'fingerprint': fp, 'reason': state['blocked'][fp].get('reason')}
@@ -588,15 +690,20 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
     reviews = reviews_for(repo, number)
     current = [r for r in reviews if r.get('commit_id') == pr['headRefOid'] and r.get('user', {}).get('login') == automerge.COPILOT]
     if not current:
-        return request_review(repo, fp, pr, state, blob, dry_run)
+        return request_review(repo, fp, pr, snapshot, state, blob, dry_run)
     approved, requested, latest, actionable = automerge.review_decision(repo, number, pr['headRefOid'], reviews)
     if actionable:
         result = repair.dispatch_repair(repo, number, 'review', 'review-' + str(latest['id']),
                                         pr['headRefOid'], dry_run=dry_run)
         return {'status': 'review_repair', 'fingerprint': fp, 'result': result}
     if not approved or requested:
+        prior_request = task.get('review_requests', {}).get(snapshot['head'], {})
+        if not requested and latest and latest['state'] == 'COMMENTED' and (
+                prior_request.get('supersedes') == latest['id']
+                or (not prior_request and 'certified-helper-candidate' in (latest.get('body') or ''))):
+            return request_review(repo, fp, pr, snapshot, state, blob, dry_run, supersedes=latest['id'])
         if not requested and review_predates_evidence(pr, latest):
-            return request_review(repo, fp, pr, state, blob, dry_run)
+            return request_review(repo, fp, pr, snapshot, state, blob, dry_run)
         return {'status': 'awaiting_approval', 'fingerprint': fp, 'head': pr['headRefOid']}
     state['tasks'][fp]['merge_intent'] = {'head': snapshot['head'], 'base': snapshot['main']}
     persist(repo, state, blob, 'Record exact reviewed maintenance merge intent', dry_run)
