@@ -94,6 +94,9 @@ class World:
         self.publication_calls=[]
         self.update_callback=None
         self.update_result=cp('{"message":"Updating pull request branch."}')
+        self.candidate_evidence=mock.Mock(return_value={
+            'run_id':10,'artifact_id':20,'head':HEAD21,'commit':MERGE,
+            'helper_version':'0.1.2','run_attempt':1,'digest':'sha256:'+'f'*64})
         self.issues=[]
         self.reject_save=False
 
@@ -153,6 +156,8 @@ class World:
         if args[0]=='api':
             endpoint=args[1]
             for number in self.prs:
+                if endpoint==f'repos/{REPO}/issues/{number}/comments':
+                    self.mutations.append(list(args)); return cp('{"id":101}')
                 if endpoint==f'repos/{REPO}/pulls/{number}/reviews?per_page=100':
                     return cp(json.dumps(self.reviews[number]))
                 if endpoint==f'repos/{REPO}/pulls/{number}/update-branch':
@@ -201,6 +206,7 @@ class World:
             stack.enter_context(mock.patch.object(state_store,'gh',side_effect=self.gh))
             stack.enter_context(mock.patch.object(pipeline,'api_pages',side_effect=self.pages))
             stack.enter_context(mock.patch.object(pipeline,'git_snapshot',side_effect=lambda n,h:copy.deepcopy(self.snapshots[n])))
+            stack.enter_context(mock.patch.object(pipeline,'candidate_review_evidence',self.candidate_evidence))
             stack.enter_context(mock.patch.object(pipeline,'guarded_merge',side_effect=self.merge))
             stack.enter_context(mock.patch.object(pipeline.publication,'advance',side_effect=self.advance))
             return pipeline.tick(REPO,dry_run=dry_run)
@@ -311,8 +317,9 @@ class HeartbeatSequenceTest(unittest.TestCase):
         first=world.tick(); second=world.tick()
         self.assertEqual(first['status'],'awaiting_review')
         self.assertEqual(second['status'],'awaiting_review')
-        self.assertEqual(len(world.mutations),1)
-        self.assertTrue(world.mutations[0][1].endswith('/copilot-code-review'))
+        self.assertEqual(len(world.mutations),2)
+        self.assertTrue(world.mutations[0][1].endswith('/comments'))
+        self.assertTrue(world.mutations[1][1].endswith('/copilot-code-review'))
         self.assertEqual(world.state['attempted'][fp(21)]['count'],1)
 
     def test_old_head_failed_check_cannot_allocate_repair(self):
