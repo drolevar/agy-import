@@ -95,7 +95,7 @@ class PreflightTransportTest(unittest.TestCase):
         import test_first
 
         base, binary, fp = "a" * 40, "b" * 64, "1.5.25:" + "c" * 64
-        run = {"id": 138, "run_attempt": 2}
+        run = {"id": 138, "run_attempt": 2, "head_sha": base}
         result = dict(
             status="passed",
             base=base,
@@ -199,3 +199,58 @@ class PreflightTransportTest(unittest.TestCase):
                 )
             )
             self.assertFalse(state["attempted"])
+
+    def test_generated_branch_and_pr_resume_after_lost_response(self):
+        import contextlib
+        from unittest import mock
+        import test_first
+
+        fp = "1.99.1:" + "1" * 64
+        result = {"binary": "2" * 64, "run_id": 83}
+        repo = "owner/repo"
+        with tempfile.TemporaryDirectory() as tmp:
+            remote, runner = Path(tmp) / "remote.git", Path(tmp) / "runner"
+            git(tmp, "clone", "-q", "--bare", "--shared", str(ROOT), str(remote))
+            base = git(ROOT, "rev-parse", "HEAD")
+            git(remote, "update-ref", "refs/heads/main", base)
+            git(
+                tmp,
+                "clone",
+                "-q",
+                "--no-checkout",
+                "--shared",
+                str(remote),
+                str(runner),
+            )
+            accepted = []
+
+            def gh(args):
+                if args == ["api", "user"]:
+                    return mock.Mock(stdout=json.dumps({"login": "owner", "id": 7}))
+                self.assertEqual(args[:2], ["pr", "create"])
+                head = git(remote, "rev-parse", test_first.branch_name(fp))
+                accepted.append({"number": 91, "state": "open", "head": {"sha": head}})
+                raise RuntimeError("response lost after GitHub created PR")
+
+            def rest(repository, endpoint):
+                if endpoint == "rules/branches/main":
+                    return []
+                self.assertTrue(endpoint.startswith("pulls?state=all&base=main&head="))
+                return accepted
+
+            with (
+                contextlib.chdir(runner),
+                patch.object(test_first.store, "gh", side_effect=gh),
+                patch.object(test_first.api, "api", side_effect=rest),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "response lost"):
+                    test_first.create_pr(repo, fp, base, result, False)
+                actual = test_first.create_pr(repo, fp, base, result, False)
+                self.assertEqual(actual, {"status": "generated_pr_exists", "pr": 91})
+                self.assertEqual(len(accepted), 1)
+                head = accepted[0]["head"]["sha"]
+                expected = mechanical.generated_tree(
+                    remote, base, fp, result["binary"], result["run_id"]
+                )
+                self.assertEqual(git(remote, "rev-parse", head + "^{tree}"), expected)
+                self.assertEqual(git(remote, "rev-parse", head + "^"), base)

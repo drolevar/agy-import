@@ -585,6 +585,18 @@ def tick(repo, dry_run=False):
     return result
 
 
+def propose_generated(repo, fp, base, result, dry_run, previous_head=None):
+    try:
+        outcome = test_first.create_pr(repo, fp, base, result, dry_run, previous_head=previous_head)
+    except ValueError as error:
+        outcome = {'status': 'blocked', 'reason': str(error)}
+    if outcome['status'] == 'blocked':
+        # Receipt verification may already have advanced the durable state blob.
+        state, blob = state_store.remote_state(repo)
+        return block(repo, fp, state, blob, outcome['reason'], dry_run)
+    return outcome
+
+
 def reconcile_queue(repo, state, blob, mapped, dry_run):
     pipeline = state['pipeline']
     fp = pipeline.get('active_fingerprint')
@@ -639,7 +651,7 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
                 if result['status'] == 'blocked':
                     return block(repo, fp, state, blob, result['reason'], dry_run)
                 if result['status'] == 'passed':
-                    return test_first.create_pr(repo, fp, base, result, dry_run, previous_head=snapshot['head'])
+                    return propose_generated(repo, fp, base, result, dry_run, previous_head=snapshot['head'])
                 if result['status'] != 'incompatible':
                     return result
                 context = (f'Native preflight on new main {base} reproduced {result["failure"]}. '
@@ -667,7 +679,7 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
         if outcome['status'] == 'blocked':
             return block(repo, fp, state, blob, outcome['reason'], dry_run)
         if outcome['status'] == 'passed':
-            return test_first.create_pr(repo, fp, base, outcome, dry_run)
+            return propose_generated(repo, fp, base, outcome, dry_run)
         if outcome['status'] != 'incompatible':
             return outcome
         # The durable receipt binds two matching semantic failures to this base

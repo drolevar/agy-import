@@ -122,6 +122,7 @@ class AutomergeRehearsal(unittest.TestCase):
         for actual, checks, reviews, allowed in (
             ('1'*40, CHECKS, [], True),
             ('2'*40, CHECKS, [], False),
+            ('2'*40, CHECKS, [APPROVAL], False),
             ('1'*40, CHECKS[:1], [], False),
             ('1'*40, [CHECKS[0], dict(CHECKS[1], conclusion='NEUTRAL')], [], False),
             ('1'*40, CHECKS, [dict(APPROVAL, state='CHANGES_REQUESTED')], False),

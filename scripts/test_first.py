@@ -41,7 +41,7 @@ def result_artifact(repo, run, fp, base):
     (a,) = candidates
     require(
         a["workflow_run"]["id"] == run["id"]
-        and a["workflow_run"]["head_sha"] == base
+        and a["workflow_run"]["head_sha"] == run["head_sha"]
         and 0 < a["size_in_bytes"] < 1024**2,
         "preflight artifact identity mismatch",
     )
@@ -69,6 +69,7 @@ def result_artifact(repo, run, fp, base):
                 "preflight result identity mismatch",
             )
             attempts = 2 if result["status"] == "incompatible" else 1
+            helpers = set()
             for i in range(1, attempts + 1):
                 name = f"assertions-{i}.json"
                 require(
@@ -82,6 +83,7 @@ def result_artifact(repo, run, fp, base):
                     and patch.DIGEST.fullmatch(ev["helper"]),
                     "native assertion identity mismatch",
                 )
+                helpers.add(ev["helper"])
                 if result["status"] == "passed":
                     require(
                         ev["status"] == "passed"
@@ -98,6 +100,9 @@ def result_artifact(repo, run, fp, base):
                         and ev["failure"] in adapter_probe.SEMANTIC_FAILURES,
                         "unproven adapter failure",
                     )
+            require(
+                len(helpers) == 1, "preflight attempts used different adapter binaries"
+            )
     return dict(result, artifact_id=a["id"], artifact_digest=a["digest"])
 
 

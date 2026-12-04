@@ -154,7 +154,8 @@ def merge_candidate(repo,number,policy,base,expected_head=None,allow_deferred=Tr
                       and all(checks.get(name) == 'SUCCESS' for name in REQUIRED_CHECKS))
     decision={'merge':False,'head':head,'verified_generated_tree':mechanical,'copilot_current_approval':bool(approved),'current_changes_requested':len(requested),'missing_required_checks':missing,'bad_required_checks':bad,'pending_checks':pending,'failed_checks':failed,'actionable_review':actionable}
     print(json.dumps(decision,indent=2,sort_keys=True))
-    if requested or not (approved or mechanical) or missing or bad or pending or failed: return 0
+    authorized = mechanical if generated_tree is not None else approved
+    if requested or not authorized or missing or bad or pending or failed: return 0
     state=pr.get('mergeStateStatus')
     if pr.get('mergeable')!='MERGEABLE':
         report('not_ready',pr,mergeable=pr.get('mergeable'),merge_state=state)
