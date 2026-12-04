@@ -393,12 +393,16 @@ def recover_no_change_review(repo, fp, pr, state, blob, dry_run):
     """A completed same-head repair may need an independent evidence review."""
     task, blocked = state['tasks'][fp], state['blocked'][fp]
     head = pr['headRefOid']
-    triggers = [r for r in task.get('repair_triggers', {}).values()
-                if r.get('reason') == 'review' and r.get('head_sha') == head
-                and r.get('outcome') == 'repair_success_no_new_head'
-                and r.get('terminal_run_id') == blocked['run_id']
-                and r.get('reservation_id') == task['reservation_id']]
-    if len(triggers) != 1:
+    review_ids = set()
+    for trigger in task.get('repair_triggers', {}).values():
+        if (trigger.get('head_sha') != head or trigger.get('outcome') != 'repair_success_no_new_head'
+                or trigger.get('terminal_run_id') != blocked['run_id']
+                or trigger.get('reservation_id') != task['reservation_id']):
+            continue
+        reason, trigger_id = state_store.normalized_repair_trigger(trigger.get('reason', ''), trigger.get('trigger_id'))
+        if reason == 'review' and re.fullmatch(r'[1-9][0-9]*', trigger_id):
+            review_ids.add(int(trigger_id))
+    if not review_ids:
         return None
     checks = automerge.check_successes(pr)
     if any(checks.get(name) != 'SUCCESS' for name in automerge.REQUIRED_CHECKS):
@@ -438,13 +442,13 @@ def recover_no_change_review(repo, fp, pr, state, blob, dry_run):
         return {'status': 'awaiting_evidence_review', 'head': head, 'request': receipt['status'],
                 'blocking_review_id': latest['id'], 'blocked_reason': blocked['reason']}
     if (latest['state'] == 'APPROVED' and approved and not requested
-            and int(triggers[0]['trigger_id'].removeprefix('review-')) < latest['id']):
+            and max(review_ids) < latest['id']):
         evidence = candidate_review_evidence(repo, fp, pr, snapshot)
         receipts[head] = {'status': 'approved', 'evidence': evidence, 'reconciled_review_id': latest['id'],
                           'prior_block': state['blocked'].pop(fp)}
         persist(repo, state, blob, 'Record approval and verified evidence after no-change repair', dry_run)
         return {'status': 'evidence_review_reconciled', 'head': head}
-    if 'review-' + str(latest['id']) != triggers[0]['trigger_id'] or latest['state'] != 'COMMENTED':
+    if latest['id'] not in review_ids or latest['state'] != 'COMMENTED':
         return None
     evidence = candidate_review_evidence(repo, fp, pr, snapshot)
     if dry_run:

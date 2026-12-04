@@ -3,7 +3,7 @@ import copy
 import unittest
 from unittest import mock
 
-from test_maintenance_pipeline import World, fp, HEAD21
+from test_maintenance_pipeline import World, fp, HEAD21, state_store
 
 
 class EvidenceRecoveryTest(unittest.TestCase):
@@ -56,6 +56,19 @@ class EvidenceRecoveryTest(unittest.TestCase):
         self.assertEqual(w.tick()['status'], 'blocked')
         w.candidate_evidence.assert_not_called()
         self.assertEqual(w.mutations, [])
+
+    def test_coalesced_and_aliased_review_receipts_preserve_one_request(self):
+        w = self.world
+        task = w.state['tasks'][self.fp]
+        original = task['repair_triggers'].pop('x')
+        for reason, trigger_id in [('review', 'review-77'), ('copilot-review:submitted', '88')]:
+            key = state_store.record_repair_trigger(task, HEAD21, reason, trigger_id, 'repair-id', 2)
+            task['repair_triggers'][key].update(
+                terminal_run_id=456, outcome=original['outcome'])
+        self.assertEqual(w.tick()['status'], 'awaiting_evidence_review')
+        self.assertEqual(w.tick()['status'], 'awaiting_evidence_review')
+        self.assertEqual(len(w.mutations), 2)
+        self.assertEqual(w.state['attempted'][self.fp]['count'], 2)
 
     def test_new_current_review_finding_can_use_only_remaining_attempt(self):
         w = self.world
