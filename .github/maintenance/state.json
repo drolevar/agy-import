@@ -507,6 +507,10 @@
         }
       },
       "last_reason": "review",
+      "merge_intent": {
+        "base": "824f09c76f11a4039b9c299737acda45fafd6d8b",
+        "head": "17e5a818cd6b0f6d9d365ddc0d3f26c6fb4e1409"
+      },
       "pr_number": 19,
       "release": {
         "asset_digest": "20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b",
