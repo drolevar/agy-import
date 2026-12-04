@@ -451,7 +451,7 @@
           "checks": 0,
           "detail": "gh: merge conflict between base and head (HTTP 422)\n{\"message\":\"merge conflict between base and head\",\"documentation_url\":\"https://docs.github.com/rest/pulls/pulls#update-a-pull-request-branch\",\"status\":\"422\"}",
           "head": "95296e540fad2207ab15f92edc4c4d2ab9e6b2df",
-          "status": "conflict"
+          "status": "conflict_merge_reserved"
         },
         "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8:96bc8497d88f65609a2c0486a2a9dc5071b6d453": {
           "base": "96bc8497d88f65609a2c0486a2a9dc5071b6d453",
@@ -460,6 +460,18 @@
           "head": "ec664af75e24cb3fba265ee3d5514a7c3cfffbd8",
           "status": "requested"
         }
+      },
+      "conflict_refresh": {
+        "base": "824f09c76f11a4039b9c299737acda45fafd6d8b",
+        "head": "8e109c73d8da9952952e2edd15a878f1085125ee",
+        "paths": [
+          "compatibility/candidates.json",
+          "compatibility/certified-builds.json",
+          "docs/release-notes/v0.1.2.md",
+          "internal/antigravity/install.go",
+          "release/intent.json"
+        ],
+        "previous_head": "95296e540fad2207ab15f92edc4c4d2ab9e6b2df"
       },
       "pr_number": 19,
       "release": {
