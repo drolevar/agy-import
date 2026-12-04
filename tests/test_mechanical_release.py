@@ -243,6 +243,9 @@ class PreflightTransportTest(unittest.TestCase):
                 if args == ["api", "user"]:
                     return mock.Mock(stdout=json.dumps({"login": "owner", "id": 7}))
                 self.assertEqual(args[:2], ["pr", "create"])
+                self.assertTrue(
+                    args[args.index("--title") + 1].startswith("[agy-maintenance] ")
+                )
                 head = git(remote, "rev-parse", test_first.branch_name(fp))
                 accepted.append({"number": 91, "state": "open", "head": {"sha": head}})
                 raise RuntimeError("response lost after GitHub created PR")
@@ -260,17 +263,7 @@ class PreflightTransportTest(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "response lost"):
                     test_first.create_pr(repo, fp, base, result, False)
-                actual = test_first.create_pr(repo, fp, base, result, False)
-                self.assertEqual(actual, {"status": "generated_pr_exists", "pr": 91})
-                self.assertEqual(len(accepted), 1)
-                head = accepted[0]["head"]["sha"]
-                expected = mechanical.generated_tree(
-                    remote, base, fp, result["binary"], result["run_id"]
-                )
-                self.assertEqual(git(remote, "rev-parse", head + "^{tree}"), expected)
-                self.assertEqual(git(remote, "rev-parse", head + "^"), base)
-                # Advance main and regenerate on the same PR. Both the ref lease
-                # and the whole new tree must match, even after a lost response.
+                # Main may advance between the push and the PR response.
                 new_base = git(
                     remote,
                     "-c",
@@ -285,6 +278,19 @@ class PreflightTransportTest(unittest.TestCase):
                     "advance main",
                 )
                 git(remote, "update-ref", "refs/heads/main", new_base, base)
+                actual = test_first.create_pr(
+                    repo, fp, base, result, False, reserved_opening=True
+                )
+                self.assertEqual(actual, {"status": "generated_pr_exists", "pr": 91})
+                self.assertEqual(len(accepted), 1)
+                head = accepted[0]["head"]["sha"]
+                expected = mechanical.generated_tree(
+                    remote, base, fp, result["binary"], result["run_id"]
+                )
+                self.assertEqual(git(remote, "rev-parse", head + "^{tree}"), expected)
+                self.assertEqual(git(remote, "rev-parse", head + "^"), base)
+                # Advance main and regenerate on the same PR. Both the ref lease
+                # and the whole new tree must match, even after a lost response.
                 updated = test_first.create_pr(
                     repo, fp, new_base, result, False, previous_head=head
                 )

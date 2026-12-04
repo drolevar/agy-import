@@ -203,7 +203,9 @@ def branch_name(fp):
     return "maintenance/agy-generated-" + tag + "-" + digest[:16]
 
 
-def create_pr(repo, fp, base, result, dry_run, previous_head=None):
+def create_pr(
+    repo, fp, base, result, dry_run, previous_head=None, reserved_opening=False
+):
     if dry_run:
         return {
             "status": "would_refresh_generated_pr"
@@ -221,14 +223,23 @@ def create_pr(repo, fp, base, result, dry_run, previous_head=None):
         }
     git("fetch", "--no-tags", "origin", "refs/heads/main")
     if git("rev-parse", "FETCH_HEAD").stdout.strip() != base:
-        return {"status": "base_changed"}
+        # Finish an already reserved PR opening against its original tested
+        # base. The queue then probes new main and updates that same PR by lease.
+        if (
+            not reserved_opening
+            or previous_head
+            or git(
+                "merge-base", "--is-ancestor", base, "FETCH_HEAD", check=False
+            ).returncode
+        ):
+            return {"status": "base_changed"}
     tree = patch.generated_tree(".", base, fp, result["binary"], result["run_id"])
     branch = branch_name(fp)
     ref = "refs/heads/" + branch
     # A deterministic commit lets a lost push/PR response resume the same branch.
     date = git("show", "-s", "--format=%aI", base).stdout.strip()
     env = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
-    title = "Register exact AGY CLI build " + fp.split(":")[0]
+    title = "[agy-maintenance] Register exact AGY CLI build " + fp.split(":")[0]
     parents = ["-p", base]
     if previous_head:
         parents.extend(["-p", previous_head])

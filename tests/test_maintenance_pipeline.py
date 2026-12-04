@@ -235,6 +235,21 @@ class HeartbeatSequenceTest(unittest.TestCase):
         self.assertEqual(w.mutations, [])
         self.assertEqual(w.state['attempted'], before)
 
+    def test_incompatible_new_base_refreshes_generated_pr_before_any_repair(self):
+        w = World()
+        w.adopt()
+        w.prs[18]['headRefName'] = pipeline.test_first.branch_name(fp(21))
+        w.state['tasks'][fp(21)]['probes'] = {'old-base':[]}
+        w.snapshots[18].update(behind=True, protected_base_differences=['scripts/maintenance_pipeline.py'])
+        with mock.patch.object(pipeline, 'git', return_value=cp('old-base')), \
+             mock.patch.object(pipeline.test_first, 'matching_tree', return_value='f'*40), \
+             mock.patch.object(pipeline.test_first, 'ensure_probe', return_value={'status':'incompatible'}), \
+             mock.patch.object(repair, 'dispatch_repair') as paid:
+            self.assertEqual(w.tick()['status'], 'infrastructure_refresh_requested')
+            paid.assert_not_called()
+        self.assertEqual(len(w.mutations),1)
+        self.assertIn('expected_head_sha='+HEAD21,w.mutations[0])
+
     def test_existing_probe_inconclusive_never_dispatches_initial_agent(self):
         w = World()
         w.prs.pop(18)

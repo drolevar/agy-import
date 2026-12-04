@@ -587,7 +587,17 @@ def tick(repo, dry_run=False):
 
 def propose_generated(repo, fp, base, result, dry_run, previous_head=None):
     try:
-        outcome = test_first.create_pr(repo, fp, base, result, dry_run, previous_head=previous_head)
+        if not previous_head and not dry_run:
+            state, blob = state_store.remote_state(repo)
+            task = state['tasks'][fp]
+            proposal = {'base': base, 'run_id': result['run_id']}
+            if task.get('opening_proposal') != proposal:
+                if task.get('opening_proposal') or test_first.passing_result(task, base) != result:
+                    raise ValueError('generated PR opening differs from its verified preflight')
+                task['opening_proposal'] = proposal
+                persist(repo, state, blob, 'Reserve generated PR opening at the tested base', False)
+        outcome = test_first.create_pr(repo, fp, base, result, dry_run, previous_head=previous_head,
+                                       reserved_opening=previous_head is None)
     except ValueError as error:
         outcome = {'status': 'blocked', 'reason': str(error)}
     if outcome['status'] == 'blocked':
@@ -654,11 +664,11 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
                     return propose_generated(repo, fp, base, result, dry_run, previous_head=snapshot['head'])
                 if result['status'] != 'incompatible':
                     return result
-                context = (f'Native preflight on new main {base} reproduced {result["failure"]}. '
-                           f'Evidence: https://github.com/{repo}/actions/runs/{result["run_id"]}')
-                repaired = repair.dispatch_repair(repo, number, 'integration', 'base-'+base, snapshot['head'],
-                                                  dry_run=dry_run, diagnostic_context=context)
-                return {'status':'integration_repair', 'fingerprint':fp, 'result':repaired}
+                # Follow the normal trusted base update. Only the new head's
+                # metadata and shipping checks can trigger a same-PR repair.
+                if not dry_run:
+                    state, blob = state_store.remote_state(repo)
+                    task = state['tasks'][fp]
         if snapshot['behind'] and snapshot['protected_base_differences']:
             outcome = refresh_branch(repo, queued_fp, candidate, snapshot, state, blob, dry_run)
             if outcome in {'conflict', 'blocked', 'rejected', 'uncertain'}:
@@ -674,6 +684,12 @@ def reconcile_queue(repo, state, blob, mapped, dry_run):
             return block(repo, fp, state, blob,
                          'Existing certified/published target has no recorded PR. Recover its exact merge and release provenance before advancing.',
                          dry_run)
+        proposal = task.get('opening_proposal')
+        if proposal:
+            receipt = test_first.passing_result(task, proposal['base'])
+            if not receipt or receipt['run_id'] != proposal['run_id'] or receipt['fingerprint'] != fp:
+                return block(repo, fp, state, blob, 'Reserved PR opening has no matching native receipt.', dry_run)
+            return propose_generated(repo, fp, proposal['base'], receipt, dry_run)
         base = test_first.main_sha(repo)
         outcome = test_first.ensure_probe(repo, state, blob, fp, base, dry_run)
         if outcome['status'] == 'blocked':
