@@ -746,7 +746,9 @@
         "version": "1.5.24"
       },
       "reservation_id": "initial-1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e-1-405dd121b00f",
-      "status": "reserved"
+      "run_id": 47354510533,
+      "run_url": "https://github.com/drolevar/agy-import/actions/runs/47354510533",
+      "status": "dispatched"
     }
   }
 }
