@@ -11,8 +11,8 @@
       "effective_binary_name": "antigravity",
       "effective_binary_sha256": "e8f95b916fc56ee3f79a00c246532cd38657735b1b7ae71a84a9933fbbc09813",
       "status": "certified",
-      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/46763101686",
-      "certification_note": "Controlled-provider native certification passed locally in the maintenance agent run (workflow run 46763101686) for the exact build; cloud CI evidence is pending on the PR. This is synthetic localhost provider evidence, not Google-hosted provider evidence."
+      "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47313360906",
+      "certification_note": "Controlled-provider native certification passed in cloud CI (Helper and native certification run 47313360906, pre-repair PR test revision); the published manifest records the trusted certified-helper-candidate provenance for the released helper. This is synthetic localhost provider evidence, not Google-hosted provider evidence."
     },
     {
       "version": "1.5.20",
