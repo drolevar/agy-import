@@ -6,10 +6,12 @@ controls maintenance mutations and `AUTO_RELEASE_ENABLED` separately controls
 publication. Code being present, a green controller job, or a successful AI run is
 not evidence that the complete release lifecycle has been commissioned.
 
+See the [test-first decision tree](maintenance-release-flow.md) for the two release paths and their AI usage.
+
 ## Sequence
 
-1. `check-agy-release.yml` wakes every fifteen minutes (UTC minutes 7, 22, 37,
-   and 52), or through manual dispatch. The existing daily `git-mirrors`
+1. `check-agy-release.yml` wakes every fifteen minutes (UTC minutes 8, 23, 38,
+   and 53), or through manual dispatch. The existing daily `git-mirrors`
    dispatch remains an additional wakeup. Its PuTTY workflow and `MIRROR_TOKEN`
    are independent and unchanged. GitHub schedules can be delayed; the interval
    is a polling policy, not a delivery-time guarantee.
@@ -37,7 +39,7 @@ not evidence that the complete release lifecycle has been commissioned.
    An uncertain refresh retains its receipt; a protected-path integration
    conflict becomes an explicit blocker rather than spending AI on a forbidden
    patch. Later allowed-path conflicts can use the bounded repair path.
-6. Initial implementation and repair share **at most three AI attempts per exact
+6. A fresh build first receives a read-only native preflight. A pass opens a deterministic release PR. Repeated evidence of an adapter defect reaches the maintenance agent. Inconclusive preflights retry separately and can block without consuming any AI attempts. Initial implementation and repair share **at most three AI attempts per exact
    fingerprint**. The existing Copilot workflow still enforces its per-run and
    daily credit limits. The reservation is saved before dispatch. Stable receipts
    keyed by head and review/check identity survive completion, so repeated
@@ -72,7 +74,7 @@ not evidence that the complete release lifecycle has been commissioned.
    Agent-authored or historical URLs in committed build metadata are not the
    authoritative provenance of the current binary. Committing a new CI URL after
    every run is deliberately unnecessary.
-10. The merge controller rechecks current-head Copilot approval, effective review
+10. For a generated patch the controller verifies the entire regenerated Git tree and current shipping evidence. Other maintenance patches require current-head Copilot approval. Both paths recheck effective review
     decisions, successful required checks, no failed/pending checks, same-repository
     identity, trusted path policy, and the current base. It directly squash-merges
     a clean PR with `expectedHeadOid`. The heartbeat does not arm deferred auto-merge

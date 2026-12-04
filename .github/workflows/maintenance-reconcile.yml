@@ -2,7 +2,7 @@ name: maintenance-reconcile
 
 on:
   workflow_run:
-    workflows: ["agy-maintenance", "Publish helper maintenance release"]
+    workflows: ["AGY adapter preflight", "agy-maintenance", "Publish helper maintenance release"]
     types: [completed]
 
 permissions:

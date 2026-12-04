@@ -25,7 +25,7 @@ Set them to `true` only after the bootstrap is merged, required cloud checks pas
 ## Actions, Copilot, and protection prerequisites
 
 1. Allow GitHub Actions in both repositories and permit the pinned actions used by workflows. No self-hosted runner is required.
-2. Enable Copilot code review for `agy-import`, including approval-capable reviews if automatic merge is desired. The exact reviewer identity used by the merge guard is `copilot-pull-request-reviewer[bot]`. Require fresh review after new pushes and configure any path-based approval rules consistently with the maintenance allowlist.
+2. Enable Copilot code review for `agy-import`, including approval-capable reviews if automatic merge is desired. The exact reviewer identity used by the merge guard is `copilot-pull-request-reviewer[bot]`. Keep approval scope consistent with the maintenance allowlist. Disable blanket automatic review requests in effective main rules and personal automatic review on the PR creator account. The controller requests fresh Copilot review after CI for changes outside the exact generated patch.
 3. Protect `main` with squash merges and require at least the stable checks `maintenance-gate` and `test` (the helper workflow job). The existing client workflow may remain path-filtered because `maintenance-gate` independently runs client tests.
 4. Protect `.github/**`, `scripts/**`, `schema/**`, `examples/**`, `client/**`, instructions, and acceptance policy through CODEOWNERS/rulesets. Routine automation is forbidden from changing those paths.
 5. Keep Actions permissions otherwise restrictive. The agent shell does not receive write credentials; writes are confined to safe-output/trusted orchestration jobs.

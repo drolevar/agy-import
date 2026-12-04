@@ -111,7 +111,7 @@ def enable_deferred_merge(pr,head):
     report('refused',pr,reason='deferred auto-merge was not confirmed')
     return cp.returncode or 1
 
-def merge_candidate(repo,number,policy,base,expected_head=None,allow_deferred=True):
+def merge_candidate(repo,number,policy,base,expected_head=None,allow_deferred=True,generated_tree=None):
     if not repo or not number: print('repository or PR number missing'); return 0
     pr=read_pr(repo,number)
     if pr.get('state')=='MERGED':
@@ -145,9 +145,17 @@ def merge_candidate(repo,number,policy,base,expected_head=None,allow_deferred=Tr
         elif not any(v in {'SUCCESS','NEUTRAL'} for v in matches): bad.append((required,matches))
     pending=[(k,v) for k,v in checks.items() if v in PENDING_CHECKS]
     failed=[(k,v) for k,v in checks.items() if v in {'FAILURE','ERROR','CANCELLED','TIMED_OUT','ACTION_REQUIRED'}]
-    decision={'merge':False,'head':head,'copilot_current_approval':bool(approved),'current_changes_requested':len(requested),'missing_required_checks':missing,'bad_required_checks':bad,'pending_checks':pending,'failed_checks':failed,'actionable_review':actionable}
+    mechanical = False
+    if generated_tree:
+        if not expected_head or not base:
+            raise ValueError('mechanical merge needs exact head and base')
+        actual = subprocess.check_output(['git','rev-parse',head+'^{tree}'],text=True).strip()
+        mechanical = (actual == generated_tree and not actionable
+                      and all(checks.get(name) == 'SUCCESS' for name in REQUIRED_CHECKS))
+    decision={'merge':False,'head':head,'verified_generated_tree':mechanical,'copilot_current_approval':bool(approved),'current_changes_requested':len(requested),'missing_required_checks':missing,'bad_required_checks':bad,'pending_checks':pending,'failed_checks':failed,'actionable_review':actionable}
     print(json.dumps(decision,indent=2,sort_keys=True))
-    if requested or not approved or missing or bad or pending or failed: return 0
+    authorized = mechanical if generated_tree is not None else approved
+    if requested or not authorized or missing or bad or pending or failed: return 0
     state=pr.get('mergeStateStatus')
     if pr.get('mergeable')!='MERGEABLE':
         report('not_ready',pr,mergeable=pr.get('mergeable'),merge_state=state)
