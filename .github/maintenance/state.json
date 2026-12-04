@@ -747,6 +747,22 @@
         "version": "1.5.24"
       },
       "reservation_id": "initial-1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e-1-405dd121b00f",
+      "review_requests": {
+        "a1ba3df2e4ae369935f30746ea07efa57b0d5736": {
+          "evidence": {
+            "artifact_id": 15853060405,
+            "commit": "8bc5a6bee762aaef97dbc8195d6a0ec0d9200eb1",
+            "digest": "sha256:5c48a6ff87a7ba216efae26b8246df39f901810defc1c1817871aa1c6296ba27",
+            "head": "a1ba3df2e4ae369935f30746ea07efa57b0d5736",
+            "helper_version": "0.1.5",
+            "run_attempt": 1,
+            "run_id": 47355760799
+          },
+          "requested_at": "2026-12-04T14:39:17.248532+00:00",
+          "status": "reserved",
+          "supersedes": 6190854262
+        }
+      },
       "run_id": 47354510533,
       "run_url": "https://github.com/drolevar/agy-import/actions/runs/47354510533",
       "status": "in_progress",
