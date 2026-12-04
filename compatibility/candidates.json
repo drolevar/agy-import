@@ -2,6 +2,18 @@
   "schema_version": 1,
   "candidates": [
     {
+      "version": "1.5.24",
+      "release_tag": "1.5.24",
+      "os": "linux",
+      "arch": "amd64",
+      "archive_name": "agy_cli_linux_x64.tar.gz",
+      "archive_sha256": "65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e",
+      "effective_binary_name": "antigravity",
+      "effective_binary_sha256": "4ac9bb6eb4814e0e9ecaa24b0b053214274cf17913e0395b288ed787f7fb29b9",
+      "status": "observed-candidate",
+      "notes": "Controlled-provider certification is required before promotion to certified-builds.json."
+    },
+    {
       "version": "1.5.23",
       "release_tag": "1.5.23",
       "os": "linux",
