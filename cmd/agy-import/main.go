@@ -12,7 +12,7 @@ import (
 	"github.com/drolevar/agy-import/internal/protocol"
 )
 
-const helperVersion = "0.1.2"
+const helperVersion = "0.1.3"
 
 func main() {
 	if len(os.Args) < 2 {
