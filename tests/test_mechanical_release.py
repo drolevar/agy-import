@@ -73,6 +73,7 @@ class MechanicalTreeTest(unittest.TestCase):
         semantic = {
             "status": "failed",
             "failure": "controlled reply was not persisted in the original conversation",
+            "exit_codes": {"first_continuation": 0},
         }
         timeout = {"status": "failed", "failure": "first native continuation timed out"}
         run = unittest.mock.Mock(side_effect=[semantic, semantic])
@@ -85,6 +86,20 @@ class MechanicalTreeTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 probe.probe_outcome(unittest.mock.Mock(side_effect=results))
+
+    def test_retry_and_discovery_command_errors_do_not_authorize_ai(self):
+        for reason, command in probe.FAILURE_COMMAND.items():
+            valid = {"status": "failed", "failure": reason, "exit_codes": {command: 0}}
+            for codes in ({}, {command: 1}, {command: False}):
+                bad = dict(valid, exit_codes=codes)
+                for attempts in ([bad], [valid, bad]):
+                    with (
+                        self.subTest(
+                            reason=reason, codes=codes, attempts=len(attempts)
+                        ),
+                        self.assertRaises(ValueError),
+                    ):
+                        probe.probe_outcome(unittest.mock.Mock(side_effect=attempts))
 
 
 class PreflightTransportTest(unittest.TestCase):
@@ -254,3 +269,47 @@ class PreflightTransportTest(unittest.TestCase):
                 )
                 self.assertEqual(git(remote, "rev-parse", head + "^{tree}"), expected)
                 self.assertEqual(git(remote, "rev-parse", head + "^"), base)
+                # Advance main and regenerate on the same PR. Both the ref lease
+                # and the whole new tree must match, even after a lost response.
+                new_base = git(
+                    remote,
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.com",
+                    "commit-tree",
+                    base + "^{tree}",
+                    "-p",
+                    base,
+                    "-m",
+                    "advance main",
+                )
+                git(remote, "update-ref", "refs/heads/main", new_base, base)
+                updated = test_first.create_pr(
+                    repo, fp, new_base, result, False, previous_head=head
+                )
+                new_head = updated["head"]
+                self.assertEqual(
+                    git(remote, "show", "-s", "--format=%P", new_head),
+                    new_base + " " + head,
+                )
+                self.assertEqual(
+                    git(remote, "rev-parse", new_head + "^{tree}"),
+                    mechanical.generated_tree(
+                        remote, new_base, fp, result["binary"], result["run_id"]
+                    ),
+                )
+                self.assertEqual(
+                    test_first.create_pr(
+                        repo, fp, new_base, result, False, previous_head=head
+                    ),
+                    updated,
+                )
+                ref = "refs/heads/" + test_first.branch_name(fp)
+                git(remote, "update-ref", ref, base, new_head)
+                refused = test_first.create_pr(
+                    repo, fp, new_base, result, False, previous_head=new_head
+                )
+                self.assertEqual(refused["status"], "blocked")
+                self.assertEqual(git(remote, "rev-parse", ref), base)
+                self.assertEqual(len(accepted), 1)

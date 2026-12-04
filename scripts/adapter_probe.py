@@ -12,17 +12,28 @@ import tempfile
 from mechanical_patch import FP, TARGETS, describe, register_target
 from validate_compatibility_evidence import REQUIRED_CHECKS, sha256
 
-# These assertions are reached after successful native operations. Timeouts,
-# authentication, missing tools, and unclassified errors cannot authorize AI.
-SEMANTIC_FAILURES = {
-    "import did not preserve unrelated conversation/shared metadata",
-    "controlled request did not carry exact structured history roles/text/follow-up in order",
-    "controlled reply was not persisted in the original conversation",
-    "reopened request did not include exact structured persisted turns and new follow-up",
-    "exact retry after continuation was unstable or duplicated turns",
-    "fresh showagent discovery did not find the resumable conversation identity/workspace",
-    "unrelated store/project data was not preserved",
+# A shared harness message can describe a nonzero command exit or a content
+# mismatch after success. Only the latter can justify paid implementation.
+FAILURE_COMMAND = {
+    "import did not preserve unrelated conversation/shared metadata": "import",
+    "controlled request did not carry exact structured history roles/text/follow-up in order": "first_continuation",
+    "controlled reply was not persisted in the original conversation": "first_continuation",
+    "reopened request did not include exact structured persisted turns and new follow-up": "second_continuation",
+    "exact retry after continuation was unstable or duplicated turns": "exact_retry_after_continuation",
+    "fresh showagent discovery did not find the resumable conversation identity/workspace": "discovery",
+    "unrelated store/project data was not preserved": "discovery",
 }
+
+
+def confirmed_failure(receipt):
+    command = FAILURE_COMMAND.get(receipt.get("failure"))
+    code = receipt.get("exit_codes", {}).get(command)
+    return (
+        receipt.get("status") == "failed"
+        and command is not None
+        and type(code) is int
+        and code == 0
+    )
 
 
 def probe_outcome(run):
@@ -30,10 +41,10 @@ def probe_outcome(run):
     if first["status"] == "passed":
         return {"status": "passed"}
     reason = first.get("failure")
-    if reason not in SEMANTIC_FAILURES:
+    if not confirmed_failure(first):
         raise ValueError("inconclusive native preflight: " + str(reason))
     second = run(2)
-    if second.get("status") != "failed" or second.get("failure") != reason:
+    if not confirmed_failure(second) or second.get("failure") != reason:
         raise ValueError("native failure did not reproduce in a fresh profile")
     return {"status": "incompatible", "failure": reason}
 
@@ -137,20 +148,23 @@ def main(fp, root, output, showagent):
             elif cp.returncode != 1 or data["status"] != "failed":
                 raise ValueError("native harness did not produce a valid outcome")
             # Retain assertions and identities without raw process output or auth URLs.
+            receipt = {
+                "status": data["status"],
+                "failure": data.get("failure"),
+                "checks": ev["checks"],
+                "binary": digest,
+                "helper": ev["helper_sha256"],
+                "base": base,
+                "exit_codes": {
+                    stage: ev[stage]["returncode"]
+                    for stage in sorted(set(FAILURE_COMMAND.values()))
+                    if stage in ev and "returncode" in ev[stage]
+                },
+            }
             (output / f"assertions-{attempt}.json").write_text(
-                json.dumps(
-                    {
-                        "status": data["status"],
-                        "failure": data.get("failure"),
-                        "checks": ev["checks"],
-                        "binary": digest,
-                        "helper": ev["helper_sha256"],
-                        "base": base,
-                    },
-                    indent=2,
-                )
+                json.dumps(receipt, indent=2)
             )
-            return data
+            return receipt
 
         result = probe_outcome(run)
         result.update(

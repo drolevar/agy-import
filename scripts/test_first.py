@@ -97,7 +97,7 @@ def result_artifact(repo, run, fp, base):
                     require(
                         ev["status"] == "failed"
                         and ev["failure"] == result["failure"]
-                        and ev["failure"] in adapter_probe.SEMANTIC_FAILURES,
+                        and adapter_probe.confirmed_failure(ev),
                         "unproven adapter failure",
                     )
             require(
