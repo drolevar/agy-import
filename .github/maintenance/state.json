@@ -288,7 +288,7 @@
           },
           "requested_at": "2026-12-04T10:04:24Z",
           "review_id": 6176756813,
-          "status": "reserved"
+          "status": "requested"
         }
       },
       "last_reason": "review",
