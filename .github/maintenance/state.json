@@ -131,9 +131,15 @@
     }
   },
   "pipeline": {
-    "active_fingerprint": "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
+    "active_fingerprint": null,
     "admission_min_version": "1.5.21",
-    "completed": {},
+    "completed": {
+      "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
+        "commit": "824f09c76f11a4039b9c299737acda45fafd6d8b",
+        "status": "published",
+        "tag": "helper/v0.1.2"
+      }
+    },
     "publications": {
       "824f09c76f11a4039b9c299737acda45fafd6d8b": {
         "attempts": 1,
@@ -173,7 +179,6 @@
       }
     },
     "queue": [
-      "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
       "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b",
       "1.5.23:c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c",
       "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e"
