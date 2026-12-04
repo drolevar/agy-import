@@ -70,6 +70,26 @@ class EvidenceRecoveryTest(unittest.TestCase):
         self.assertEqual(len(w.mutations), 2)
         self.assertEqual(w.state['attempted'][self.fp]['count'], 2)
 
+    def test_effective_approval_survives_later_nonactionable_comment(self):
+        w = self.world
+        w.tick()
+        w.review('APPROVED')
+        approved = w.reviews[18][0]
+        approved.update(id=100, submitted_at='2099-01-01T00:00:00Z')
+        w.reviews[18].append(dict(approved, id=101, state='COMMENTED', body='No findings'))
+        self.assertEqual(w.tick()['status'], 'evidence_review_reconciled')
+        self.assertEqual(w.tick()['status'], 'merge_reconciled')
+        self.assertEqual(w.state['attempted'][self.fp]['count'], 2)
+
+    def test_independent_new_finding_before_recovery_poll(self):
+        w = self.world
+        w.review(findings=True)
+        w.reviews[18][0]['id'] = 101
+        w.threads[0]['comments']['nodes'][0]['pullRequestReview']['databaseId'] = 101
+        self.assertEqual(w.tick()['status'], 'evidence_review_reconciled')
+        self.assertEqual(w.tick()['status'], 'review_repair')
+        self.assertEqual(w.state['attempted'][self.fp]['count'], 3)
+
     def test_new_current_review_finding_can_use_only_remaining_attempt(self):
         w = self.world
         w.tick()

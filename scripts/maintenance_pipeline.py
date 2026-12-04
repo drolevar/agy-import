@@ -418,37 +418,37 @@ def recover_no_change_review(repo, fp, pr, state, blob, dry_run):
         return None
     receipts = task.setdefault('evidence_reviews', {})
     receipt = receipts.get(head)
+    floor = max(max(review_ids), (receipt or {}).get('review_id', 0))
+    requested_at = (receipt or {}).get('requested_at', '')
+
+    def newer(review):
+        return review['id'] > floor and review.get('submitted_at', '') >= requested_at
+
+    # review_decision folds dismissals and later actionable reviews. A later
+    # informational COMMENTED review leaves a genuine effective approval intact.
+    fresh_approval = approved and not requested and any(
+        r.get('commit_id') == head and (r.get('user') or {}).get('login') == automerge.COPILOT
+        and r.get('state') == 'APPROVED' and newer(r) for r in reviews)
+    fresh_finding = False
+    if newer(latest) and actionable:
+        fresh_finding, _ = repair.actionable_review(repo, pr['number'], head, latest['id'], allow_carried=False)
+    if fresh_approval or fresh_finding:
+        evidence = candidate_review_evidence(repo, fp, pr, snapshot)
+        if receipt and evidence != receipt['evidence']:
+            return {'status': 'blocked', 'reason': 'candidate evidence changed after review request'}
+        record = receipts.setdefault(head, {'status': 'independent_review', 'evidence': evidence})
+        record['reconciled_review_id'] = latest['id']
+        record.setdefault('prior_blocks', []).append(state['blocked'].pop(fp))
+        persist(repo, state, blob, 'Reconcile newer independent review after no-change repair', dry_run)
+        return {'status': 'evidence_review_reconciled', 'head': head}
     if receipt:
-        if receipt.get('reconciled_review_id'):
-            return None  # A later terminal repair must retain its own block.
-        later = (latest['id'] > receipt['review_id']
-                 and latest.get('submitted_at', '') >= receipt['requested_at'])
-        new_findings = False
-        if later and actionable and latest['state'] == 'COMMENTED':
-            new_findings, _ = repair.actionable_review(repo, pr['number'], head, latest['id'], allow_carried=False)
-        if later and ((latest['state'] == 'APPROVED' and approved and not requested)
-                      or latest['state'] == 'CHANGES_REQUESTED' or new_findings):
-            current_evidence = candidate_review_evidence(repo, fp, pr, snapshot)
-            if current_evidence != receipt['evidence']:
-                return {'status': 'blocked', 'reason': 'candidate evidence changed after review request'}
-            receipt['reconciled_review_id'] = latest['id']
-            receipt['prior_block'] = state['blocked'].pop(fp)
-            persist(repo, state, blob, 'Reconcile newer independent review after no-change repair', dry_run)
-            return {'status': 'evidence_review_reconciled', 'head': head}
-        age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(receipt['requested_at'])
-        if age >= datetime.timedelta(hours=1):
-            return {'status': 'blocked', 'reason': 'No qualifying evidence review within one hour',
+        if not requested_at or (datetime.datetime.now(datetime.timezone.utc) -
+                datetime.datetime.fromisoformat(requested_at)) >= datetime.timedelta(hours=1):
+            return {'status': 'blocked', 'reason': 'No qualifying evidence review',
                     'head': head, 'request': receipt['status'], 'review_id': latest['id']}
         return {'status': 'awaiting_evidence_review', 'head': head, 'request': receipt['status'],
                 'blocking_review_id': latest['id'], 'blocked_reason': blocked['reason']}
-    if (latest['state'] == 'APPROVED' and approved and not requested
-            and max(review_ids) < latest['id']):
-        evidence = candidate_review_evidence(repo, fp, pr, snapshot)
-        receipts[head] = {'status': 'approved', 'evidence': evidence, 'reconciled_review_id': latest['id'],
-                          'prior_block': state['blocked'].pop(fp)}
-        persist(repo, state, blob, 'Record approval and verified evidence after no-change repair', dry_run)
-        return {'status': 'evidence_review_reconciled', 'head': head}
-    if latest['id'] not in review_ids or latest['state'] != 'COMMENTED':
+    if latest['id'] < max(review_ids) or latest['state'] != 'COMMENTED':
         return None
     evidence = candidate_review_evidence(repo, fp, pr, snapshot)
     if dry_run:
