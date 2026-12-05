@@ -845,6 +845,20 @@
       "terminal_run_url": "https://github.com/drolevar/agy-import/actions/runs/47354510533"
     },
     "1.5.25:1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210": {
+      "merge_intent": {
+        "base": "7dc1fe2e0e5496d399fe87123e00d50cc0cbf03c",
+        "candidate_evidence": {
+          "artifact_id": 15927405788,
+          "commit": "d9f04c5703c674cf25c684bb0676097796dfa2ef",
+          "digest": "sha256:cd4a228e23441d1de56d0dab2343b2e1c323cb7b0e66cde7a21d7caaa4684b84",
+          "head": "be6d17a1f4c8ac22c8a24a31e573a109e8b401f5",
+          "helper_version": "0.1.6",
+          "run_attempt": 1,
+          "run_id": 47506663205
+        },
+        "generated_tree": "3c63abefe80e2748b442e27b5f75f9c767faa0b3",
+        "head": "be6d17a1f4c8ac22c8a24a31e573a109e8b401f5"
+      },
       "opening_proposal": {
         "base": "7dc1fe2e0e5496d399fe87123e00d50cc0cbf03c",
         "run_id": 47506549032
