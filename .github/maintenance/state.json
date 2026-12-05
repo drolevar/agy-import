@@ -271,10 +271,12 @@
             "attempt": 1,
             "created_at": "2026-12-05T10:00:10.055650+00:00",
             "reservation_id": "release-cf050d9f274ec3d32d9c30ee5846e9ec7488ff64-1-895378171dc2",
-            "status": "reserved"
+            "run_id": 47507088970,
+            "status": "running"
           }
         ],
-        "status": "reserved"
+        "run_id": 47507088970,
+        "status": "running"
       },
       "ef140927cbc8ae7e7b1132d53925a09c852d101f": {
         "attempts": 1,
