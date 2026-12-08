@@ -959,6 +959,20 @@
       }
     },
     "1.5.26:d89c1b6bdb55695f108265deb7c524cf1a2d93a3d325d23376b0c53c385f90b0": {
+      "merge_intent": {
+        "base": "cf050d9f274ec3d32d9c30ee5846e9ec7488ff64",
+        "candidate_evidence": {
+          "artifact_id": 16138545006,
+          "commit": "73bd8122db54430f57c69b8e074cd70d1895bb87",
+          "digest": "sha256:1f5b50cbad843eceb45ee6e54f2adbcc857756c34d2233b8464076ba2ad686cf",
+          "head": "4419680a22419c31df94b47439c92d1af4d91984",
+          "helper_version": "0.1.7",
+          "run_attempt": 1,
+          "run_id": 47992970106
+        },
+        "generated_tree": "172ff64254a41a91297f9fd58c39c973cde6a8ed",
+        "head": "4419680a22419c31df94b47439c92d1af4d91984"
+      },
       "opening_proposal": {
         "base": "cf050d9f274ec3d32d9c30ee5846e9ec7488ff64",
         "run_id": 47992802795
