@@ -1073,6 +1073,10 @@
       }
     },
     "1.5.27:7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2": {
+      "opening_proposal": {
+        "base": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
+        "run_id": 48213913217
+      },
       "probes": {
         "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5": [
           {
