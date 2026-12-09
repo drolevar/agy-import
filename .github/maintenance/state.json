@@ -478,7 +478,7 @@
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f",
@@ -487,16 +487,16 @@
         "status": "certified",
         "version": "1.5.18"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     },
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "agy_build": {
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "f4fd2a6b777d25a19f08a48c6959908fd1fbb3bd63d918d4937ae8f925e59b48",
@@ -505,16 +505,16 @@
         "status": "certified",
         "version": "1.5.20"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     },
     "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
       "agy_build": {
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "e8f95b916fc56ee3f79a00c246532cd38657735b1b7ae71a84a9933fbbc09813",
@@ -523,16 +523,16 @@
         "status": "certified",
         "version": "1.5.21"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     },
     "1.5.22:20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b": {
       "agy_build": {
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "315ce537334df8812d7936b417e2e1adb6327fd4671b1826227b954b8163fb7f",
@@ -541,16 +541,16 @@
         "status": "certified",
         "version": "1.5.22"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     },
     "1.5.23:c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c": {
       "agy_build": {
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "c393f8dbcfc97c1b240b7475500ae18779e84036169b388fabd13f19e29f955c",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "df8abb2cbdec63537fef6ff2dc4b9cc5791b5de73630dfcc0e6c83339d18d6c9",
@@ -559,16 +559,16 @@
         "status": "certified",
         "version": "1.5.23"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     },
     "1.5.24:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e": {
       "agy_build": {
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "4ac9bb6eb4814e0e9ecaa24b0b053214274cf17913e0395b288ed787f7fb29b9",
@@ -577,16 +577,16 @@
         "status": "certified",
         "version": "1.5.24"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     },
     "1.5.25:1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210": {
       "agy_build": {
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "f3eb9b40b736feb411c086e41f2bb314af91470c60d4fe1973125482f983e449",
@@ -595,16 +595,16 @@
         "status": "certified",
         "version": "1.5.25"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     },
     "1.5.26:d89c1b6bdb55695f108265deb7c524cf1a2d93a3d325d23376b0c53c385f90b0": {
       "agy_build": {
         "arch": "amd64",
         "archive_name": "agy_cli_linux_x64.tar.gz",
         "archive_sha256": "d89c1b6bdb55695f108265deb7c524cf1a2d93a3d325d23376b0c53c385f90b0",
-        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/47993791530",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
         "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
         "effective_binary_name": "antigravity",
         "effective_binary_sha256": "e3750a6a1ff2fe9270e1ba85fecb3299e425aea6c372b8cc3ae4781803c83d82",
@@ -613,9 +613,27 @@
         "status": "certified",
         "version": "1.5.26"
       },
-      "commit_sha": "67fdd33b3a9eed2d4f7ed8c706534dc46ad7bde5",
-      "helper_tag": "helper/v0.1.7",
-      "helper_version": "0.1.7"
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
+    },
+    "1.5.27:7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2": {
+      "agy_build": {
+        "arch": "amd64",
+        "archive_name": "agy_cli_linux_x64.tar.gz",
+        "archive_sha256": "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2",
+        "certification_evidence": "https://github.com/drolevar/agy-import/actions/runs/48215126071",
+        "certification_note": "Exact packaged helper certified with a controlled synthetic localhost provider; not Google-hosted provider evidence.",
+        "effective_binary_name": "antigravity",
+        "effective_binary_sha256": "fc82b2d1a2bd7e70eca6aca6e77094cc05026be44ded2de33019f5cb5749ae10",
+        "os": "linux",
+        "release_tag": "1.5.27",
+        "status": "certified",
+        "version": "1.5.27"
+      },
+      "commit_sha": "b4751b1f0adf59c821ba6c3630b950ee75ceecb6",
+      "helper_tag": "helper/v0.1.8",
+      "helper_version": "0.1.8"
     }
   },
   "schema_version": 1,
