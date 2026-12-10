@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "helper_version": "0.1.9",
+  "helper_version": "0.1.10",
   "publish": true,
   "supported_agy_builds": [
     "1.5.18",
@@ -12,7 +12,8 @@
     "1.5.25",
     "1.5.26",
     "1.5.27",
-    "1.5.28"
+    "1.5.28",
+    "1.5.29"
   ],
-  "notes": "docs/release-notes/v0.1.9.md"
+  "notes": "docs/release-notes/v0.1.10.md"
 }
