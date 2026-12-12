@@ -1413,6 +1413,24 @@
         "tag": "1.5.29",
         "version": "1.5.29"
       }
+    },
+    "1.5.30:716f4af3c71492cb6b42a71bce39cce7f861c301f6919ba5348c295adb036060": {
+      "probes": {
+        "88dcdda5728316ba2946b54bafd5edc534a1a9cf": [
+          {
+            "created": "2026-12-12",
+            "reservation": "a0ed7b250c7b458385d4640f4e898855"
+          }
+        ]
+      },
+      "release": {
+        "asset_digest": "716f4af3c71492cb6b42a71bce39cce7f861c301f6919ba5348c295adb036060",
+        "asset_name": "agy_cli_linux_x64.tar.gz",
+        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.30/agy_cli_linux_x64.tar.gz",
+        "published_at": "2026-12-12T08:02:08Z",
+        "tag": "1.5.30",
+        "version": "1.5.30"
+      }
     }
   }
 }
