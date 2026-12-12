@@ -444,10 +444,12 @@
             "attempt": 1,
             "created_at": "2026-12-12T19:54:01.273275+00:00",
             "reservation_id": "release-ace4ca786ba4f0bd538c4445620c2aa482a3a3e9-1-b350a956295e",
-            "status": "reserved"
+            "run_id": 49018934275,
+            "status": "running"
           }
         ],
-        "status": "reserved"
+        "run_id": 49018934275,
+        "status": "running"
       },
       "b4751b1f0adf59c821ba6c3630b950ee75ceecb6": {
         "attempts": 1,
