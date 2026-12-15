@@ -2,6 +2,17 @@
   "schema_version": 1,
   "candidates": [
     {
+      "version": "1.5.31",
+      "release_tag": "1.5.31",
+      "os": "linux",
+      "arch": "amd64",
+      "archive_name": "agy_cli_linux_x64.tar.gz",
+      "archive_sha256": "5aa8b7ef5fe9c5d008bfceeb9db6ad9519f5a4be4b32d15711e5991e9138d076",
+      "effective_binary_name": "antigravity",
+      "effective_binary_sha256": "e7d3e36a732ab4feca4021f6443ed154999314ae6674a250c7fee2c8acb05aec",
+      "status": "observed-candidate"
+    },
+    {
       "version": "1.5.30",
       "release_tag": "1.5.30",
       "os": "linux",
