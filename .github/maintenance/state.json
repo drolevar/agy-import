@@ -445,10 +445,12 @@
             "attempt": 2,
             "created_at": "2026-12-15T11:55:45.115640+00:00",
             "reservation_id": "release-854fcdc02f074849a95944ba51bdbf97b73d0be4-2-3a958f5ca134",
-            "status": "reserved"
+            "run_id": 49534248609,
+            "status": "running"
           }
         ],
-        "status": "reserved"
+        "run_id": 49534248609,
+        "status": "running"
       },
       "88dcdda5728316ba2946b54bafd5edc534a1a9cf": {
         "attempts": 1,
