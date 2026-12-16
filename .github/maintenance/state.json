@@ -577,6 +577,22 @@
       },
       "c6997b5317239fa8eac8c4be8656fd8901b50af1": {
         "attempts": 1,
+        "bundle": {
+          "artifact_digest": "sha256:270937da01d67b5b1f7c6bab65d99609e6643a2409ef3077ca736eb87c3566db",
+          "artifact_id": 17018656302,
+          "artifact_name": "release-bundle-c6997b5317239fa8eac8c4be8656fd8901b50af1",
+          "asset_sha256": {
+            "SHA256SUMS": "5fed38ca9d6727562d34e9e114e3c87fc64c06d1c69e774ddfe4aa6089a2cdb2",
+            "agy-import_0.1.13_linux_amd64.tar.gz": "af72f24f5e26ebdd0f9655374ad0b02eded6ba64b3e05829a3cb01ab0b1b9771",
+            "certification-evidence.json": "5bc4ab35768f97097c113f1351c91f04b3f03087ee440d9f1d525674bf41e1d8",
+            "compatibility-manifest.json": "952c945f7a21259667c46070c8e38f24df3c3c251366598651919aff48cf273e"
+          },
+          "certification_job_id": 153553724554,
+          "commit_sha": "c6997b5317239fa8eac8c4be8656fd8901b50af1",
+          "helper_version": "0.1.13",
+          "run_attempt": 1,
+          "run_id": 49835181061
+        },
         "commit_sha": "c6997b5317239fa8eac8c4be8656fd8901b50af1",
         "fingerprint": "1.5.32:e27ebe5049e0dd31d5d7340ac02375e15cacc892e879050343ad2446ffb35a5b",
         "helper_version": "0.1.13",
