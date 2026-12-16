@@ -1655,7 +1655,17 @@
         "854fcdc02f074849a95944ba51bdbf97b73d0be4": [
           {
             "created": "2026-12-16",
-            "reservation": "f7e2c4e0814d45f29d078aa8c3bd7822"
+            "reservation": "f7e2c4e0814d45f29d078aa8c3bd7822",
+            "result": {
+              "artifact_digest": "sha256:995626d6a905abcbd4779c2123b9d141c57d0b8e07f12fc6c915e6351a4a35af",
+              "artifact_id": 17016697255,
+              "base": "854fcdc02f074849a95944ba51bdbf97b73d0be4",
+              "binary": "810cd92324540c2299b72c291ff4fb10c2f688aa7cfbd4291be5ec030aec41a0",
+              "fingerprint": "1.5.32:e27ebe5049e0dd31d5d7340ac02375e15cacc892e879050343ad2446ffb35a5b",
+              "run_attempt": 1,
+              "run_id": 49832859281,
+              "status": "passed"
+            }
           }
         ]
       },
