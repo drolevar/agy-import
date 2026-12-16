@@ -1651,6 +1651,20 @@
       }
     },
     "1.5.32:e27ebe5049e0dd31d5d7340ac02375e15cacc892e879050343ad2446ffb35a5b": {
+      "merge_intent": {
+        "base": "854fcdc02f074849a95944ba51bdbf97b73d0be4",
+        "candidate_evidence": {
+          "artifact_id": 17017631066,
+          "commit": "580f50387ca56316e81af4f0b1d828c239f6d6e1",
+          "digest": "sha256:3bd5b50175a80615f21b15f9146843634b0713a10f6427d3f7441d22bbf9d3df",
+          "head": "45c7fe2545df77fa5a2689e69c4dbce6e27d11b0",
+          "helper_version": "0.1.13",
+          "run_attempt": 1,
+          "run_id": 49833174925
+        },
+        "generated_tree": "0997cc4868f8d3710e0d7e86846a19d4ec16e0f8",
+        "head": "45c7fe2545df77fa5a2689e69c4dbce6e27d11b0"
+      },
       "opening_proposal": {
         "base": "854fcdc02f074849a95944ba51bdbf97b73d0be4",
         "run_id": 49832859281
