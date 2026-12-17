@@ -303,10 +303,12 @@
             "attempt": 1,
             "created_at": "2026-12-17T16:54:42.944520+00:00",
             "reservation_id": "release-43fa3c0c0636a5ec3a43f990786727ff789706c7-1-252dae85d56c",
-            "status": "reserved"
+            "run_id": 50106917781,
+            "status": "running"
           }
         ],
-        "status": "reserved"
+        "run_id": 50106917781,
+        "status": "running"
       },
       "4a9bd917c602cf1ea3d04984cb5dad58e0476021": {
         "attempts": 1,
