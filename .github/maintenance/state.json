@@ -224,10 +224,18 @@
       "published_at": "2026-12-17T16:26:21Z",
       "tag": "1.6.0",
       "version": "1.6.0"
+    },
+    "1.6.1:773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b": {
+      "asset_digest": "773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b",
+      "asset_name": "agy_cli_linux_x64.tar.gz",
+      "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.1/agy_cli_linux_x64.tar.gz",
+      "published_at": "2026-12-18T21:59:11Z",
+      "tag": "1.6.1",
+      "version": "1.6.1"
     }
   },
   "pipeline": {
-    "active_fingerprint": null,
+    "active_fingerprint": "1.6.1:773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b",
     "admission_min_version": "1.5.21",
     "completed": {
       "1.5.21:45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b": {
@@ -776,7 +784,9 @@
         "status": "published"
       }
     },
-    "queue": [],
+    "queue": [
+      "1.6.1:773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b"
+    ],
     "schema_version": 1
   },
   "published": {
