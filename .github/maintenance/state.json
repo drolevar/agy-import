@@ -730,6 +730,8 @@
         "commit_sha": "e81f72cafd4365f438eef7d46b836319dba9319b",
         "fingerprint": "1.6.1:773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b",
         "helper_version": "0.1.15",
+        "published_commit": "e81f72cafd4365f438eef7d46b836319dba9319b",
+        "published_tag": "helper/v0.1.15",
         "reservation_id": "release-e81f72cafd4365f438eef7d46b836319dba9319b-1-063f79968096",
         "reservations": [
           {
@@ -741,7 +743,7 @@
           }
         ],
         "run_id": 50419748175,
-        "status": "running"
+        "status": "published"
       },
       "ef140927cbc8ae7e7b1132d53925a09c852d101f": {
         "attempts": 1,
