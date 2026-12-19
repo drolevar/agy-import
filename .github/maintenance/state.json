@@ -709,6 +709,22 @@
         "run_id": 47507088970,
         "status": "published"
       },
+      "e81f72cafd4365f438eef7d46b836319dba9319b": {
+        "attempts": 1,
+        "commit_sha": "e81f72cafd4365f438eef7d46b836319dba9319b",
+        "fingerprint": "1.6.1:773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b",
+        "helper_version": "0.1.15",
+        "reservation_id": "release-e81f72cafd4365f438eef7d46b836319dba9319b-1-063f79968096",
+        "reservations": [
+          {
+            "attempt": 1,
+            "created_at": "2026-12-19T00:40:15.790346+00:00",
+            "reservation_id": "release-e81f72cafd4365f438eef7d46b836319dba9319b-1-063f79968096",
+            "status": "reserved"
+          }
+        ],
+        "status": "reserved"
+      },
       "ef140927cbc8ae7e7b1132d53925a09c852d101f": {
         "attempts": 1,
         "bundle": {
