@@ -1993,6 +1993,10 @@
       }
     },
     "1.6.2:5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a": {
+      "opening_proposal": {
+        "base": "e81f72cafd4365f438eef7d46b836319dba9319b",
+        "run_id": 51037629855
+      },
       "probes": {
         "e81f72cafd4365f438eef7d46b836319dba9319b": [
           {
