@@ -1997,7 +1997,17 @@
         "e81f72cafd4365f438eef7d46b836319dba9319b": [
           {
             "created": "2026-12-22",
-            "reservation": "8bb2a96dc63c434fb7bcc511b2f04ca8"
+            "reservation": "8bb2a96dc63c434fb7bcc511b2f04ca8",
+            "result": {
+              "artifact_digest": "sha256:f8f4cb99baf0a86f70ffcfb4b48f1cc974ab987227eff38d44289948a15eb29c",
+              "artifact_id": 17538855630,
+              "base": "e81f72cafd4365f438eef7d46b836319dba9319b",
+              "binary": "d44ab3fb5911bb0d5cf11ec64b53c6bb5f53d2958b01431c99ab3c3750052fab",
+              "fingerprint": "1.6.2:5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a",
+              "run_attempt": 1,
+              "run_id": 51037629855,
+              "status": "passed"
+            }
           }
         ]
       },
