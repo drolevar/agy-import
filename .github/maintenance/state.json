@@ -85,7 +85,21 @@
       }
     }
   },
-  "blocked": {},
+  "blocked": {
+    "1.6.4:67034c90fbd89a50bf474a1031c2aef8a4af9233ee9bab085a103636cd417ff0": {
+      "attempts": 0,
+      "reason": "Native preflight inconclusive twice: https://github.com/drolevar/agy-import/actions/runs/52549190073 (failure)",
+      "release": {
+        "asset_digest": "67034c90fbd89a50bf474a1031c2aef8a4af9233ee9bab085a103636cd417ff0",
+        "asset_name": "agy_cli_linux_x64.tar.gz",
+        "asset_url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.4/agy_cli_linux_x64.tar.gz",
+        "published_at": "2026-12-24T04:25:48Z",
+        "tag": "1.6.4",
+        "version": "1.6.4"
+      },
+      "stage": "infrastructure"
+    }
+  },
   "certified": {
     "1.5.20:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb": {
       "asset_digest": "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
