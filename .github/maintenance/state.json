@@ -2250,6 +2250,7 @@
         "46dde56ee5c968430a03316558465ee238ea8292": [
           {
             "created": "2026-12-29",
+            "failed": "https://github.com/drolevar/agy-import/actions/runs/52548913547 (failure)",
             "reservation": "39a3b98ab9df47a284c9e29ba437f8c4"
           }
         ]
