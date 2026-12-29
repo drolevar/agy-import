@@ -2133,6 +2133,10 @@
       }
     },
     "1.6.3:1896de6a1430d1d3d2441dacba76750fa1c525186acb7bdba4fd1a17d727417d": {
+      "opening_proposal": {
+        "base": "c50151a6e3d1fb415bc9513ec7da8708d61fbefd",
+        "run_id": 52544951097
+      },
       "probes": {
         "c50151a6e3d1fb415bc9513ec7da8708d61fbefd": [
           {
