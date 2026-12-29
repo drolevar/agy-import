@@ -1,7 +1,10 @@
 """Composed regressions for periodic callers of the existing paid allocators."""
+import base64
 import copy
 import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -204,6 +207,37 @@ class AllocationStateBoundaryTest(unittest.TestCase):
             with self.assertRaises(state.StateConflict):
                 state.save_remote('drolevar/agy-import',state.empty_state(),'old-sha','reserve')
         self.assertEqual(gh.call_count,1)
+
+    def test_save_remote_sends_oversized_state_and_revision_on_stdin(self):
+        maintenance_state = state.empty_state()
+        # Linux limits each argument to 32 pages, including its terminating NUL.
+        maintenance_state["tasks"]["large"] = {"diagnostics": "x" * (32 * os.sysconf("SC_PAGESIZE"))}
+        raw_state = (json.dumps(maintenance_state, indent=2, sort_keys=True) + "\n").encode()
+
+        with tempfile.TemporaryDirectory() as directory:
+            fake_gh = Path(directory) / "gh"
+            fake_gh.write_text(
+                '#!/usr/bin/env python3\n'
+                'import json, sys\n'
+                'from pathlib import Path\n'
+                'request = {"args": sys.argv[1:], "body": json.load(sys.stdin)}\n'
+                'Path(__file__).with_name("request.json").write_text(json.dumps(request))\n'
+                'print(json.dumps({"content": {"sha": "new-sha"}}))\n',
+                encoding="utf-8",
+            )
+            fake_gh.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": directory + os.pathsep + os.environ["PATH"]}):
+                new_sha = state.save_remote("drolevar/agy-import", maintenance_state, "old-sha", "reserve")
+            request = json.loads(fake_gh.with_name("request.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(new_sha, "new-sha")
+        self.assertEqual(request["args"], [
+            "api", f"repos/drolevar/agy-import/contents/{state.STATE_PATH}", "-X", "PUT", "--input", "-",
+        ])
+        body = request["body"]
+        content = base64.b64decode(body.pop("content"), validate=True)
+        self.assertTrue(content == raw_state, "The request must contain the full serialized state")
+        self.assertEqual(body, {"message": "reserve", "branch": "maintenance-state", "sha": "old-sha"})
 
     def test_new_empty_states_do_not_share_nested_maps(self):
         with mock.patch.object(state,'gh',return_value=cp('',1,'HTTP 404: Not Found')):
