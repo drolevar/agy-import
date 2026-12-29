@@ -2255,6 +2255,7 @@
           },
           {
             "created": "2026-12-29",
+            "failed": "https://github.com/drolevar/agy-import/actions/runs/52549190073 (failure)",
             "reservation": "3f183f90207f4842a22feeb38f597be2"
           }
         ]
