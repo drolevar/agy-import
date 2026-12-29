@@ -603,16 +603,24 @@
         "status": "published"
       },
       "8c646144caf12328e160937693d034e4c43e7370": {
-        "attempts": 1,
+        "attempts": 2,
         "commit_sha": "8c646144caf12328e160937693d034e4c43e7370",
         "fingerprint": "1.6.2:5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a",
         "helper_version": "0.1.16",
-        "reservation_id": "release-8c646144caf12328e160937693d034e4c43e7370-1-7d1d2e3eff62",
+        "reservation_id": "release-8c646144caf12328e160937693d034e4c43e7370-2-e145bcf66f04",
         "reservations": [
           {
             "attempt": 1,
+            "conclusion": "failure",
             "created_at": "2026-12-22T10:57:04.539145+00:00",
             "reservation_id": "release-8c646144caf12328e160937693d034e4c43e7370-1-7d1d2e3eff62",
+            "run_id": 51039788358,
+            "status": "completed"
+          },
+          {
+            "attempt": 2,
+            "created_at": "2026-12-29T14:41:48.506236+00:00",
+            "reservation_id": "release-8c646144caf12328e160937693d034e4c43e7370-2-e145bcf66f04",
             "status": "reserved"
           }
         ],
