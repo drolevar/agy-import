@@ -402,10 +402,12 @@
             "attempt": 2,
             "created_at": "2026-12-29T15:03:54.487385+00:00",
             "reservation_id": "release-46dde56ee5c968430a03316558465ee238ea8292-2-13aec242e183",
-            "status": "reserved"
+            "run_id": 52547952208,
+            "status": "running"
           }
         ],
-        "status": "reserved"
+        "run_id": 52547952208,
+        "status": "running"
       },
       "4a9bd917c602cf1ea3d04984cb5dad58e0476021": {
         "attempts": 1,
