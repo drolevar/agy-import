@@ -57,15 +57,20 @@ def ensure_state_branch(repo):
     main=gh(['api',f'repos/{repo}/git/refs/heads/main'])
     sha=json.loads(main.stdout)['object']['sha']
     gh(['api',f'repos/{repo}/git/refs','-f','ref=refs/heads/maintenance-state','-f',f'sha={sha}'])
-    initial=json.dumps(EMPTY,indent=2,sort_keys=True)+'\n'
-    gh(['api',f'repos/{repo}/contents/{STATE_PATH}','-X','PUT','-f','message=Initialize maintenance state','-f',f'content={base64.b64encode(initial.encode()).decode()}','-f','branch=maintenance-state'])
+    save_remote(repo, empty_state(), None, 'Initialize maintenance state')
 
 def save_remote(repo,state,blob_sha,message):
     validate_state(state)
-    raw=json.dumps(state,indent=2,sort_keys=True)+'\n'
-    args=['api',f'repos/{repo}/contents/{STATE_PATH}','-X','PUT','-f',f'message={message}','-f',f'content={base64.b64encode(raw.encode()).decode()}','-f','branch=maintenance-state']
-    if blob_sha: args += ['-f',f'sha={blob_sha}']
-    cp=gh(args,input_data=None,check=False)
+    raw = json.dumps(state, indent=2, sort_keys=True) + '\n'
+    body = {
+        'message': message,
+        'content': base64.b64encode(raw.encode()).decode(),
+        'branch': 'maintenance-state',
+    }
+    if blob_sha:
+        body['sha'] = blob_sha
+    args = ['api', f'repos/{repo}/contents/{STATE_PATH}', '-X', 'PUT', '--input', '-']
+    cp = gh(args, input_data=json.dumps(body), check=False)
     if cp.returncode:
         detail=(cp.stderr or '')+(cp.stdout or '')
         if '409' in detail or 'sha does not match' in detail.lower() or ('422' in detail and blob_sha):
